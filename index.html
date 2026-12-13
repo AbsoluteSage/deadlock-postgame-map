@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>QOLLOCK post-game map feed</title>
+<style>
+  body { background: #14100e; color: #d9cdb8; font: 13px/1.5 ui-monospace, monospace; margin: 24px; }
+  h1 { font-size: 15px; color: #f2e6d0; }
+  code { color: #ffd9a0; }
+  #state { margin-top: 12px; color: #9d9384; }
+</style>
+<!--
+  The replay feed page for QOLLOCK's post-game map (panorama/scripts/detailed_postgame/pg_map_feed.js).
+
+  It is the same shape as the two pages this project already talks to (hantu-raya.github.io/hpv2-store/dps/v1/ and
+  predi-i.github.io/qollock-updates/bridge.html): request in the URL fragment, reply in document.title, no server of
+  our own. Panorama has no WebRequest and no fetch, and Deadlock's SetURL filter is HTTPS-only with no local-file
+  fallback, so this page -- fetched over https by a hidden CitadelHTMLPanel -- is the only way the mod can read a match.
+
+  The page does the one thing the in-game client cannot: GET api.deadlock-api.com/v1/matches/{id}/metadata, decode
+  match_paths through each player's own quantisation box, cut the respawn teleports out of the keyframe set, and answer
+  in pieces small enough for the title channel. Everything it sends is ASCII JSON.
+
+    request   #{"i":"<id>","o":"hello"}                     -> {"i","o":"ready","ok":true,"v":1,"h":<location.href>}
+    request   #{"i":"<id>","o":"md","m":<match>,"c":<n>}    -> {"i","o":"md","ok":true,"c","n","z","d":"<slice>"}
+    failure                                                 -> {"i","o":"md","ok":false,"e":"404|network|timeout|..."}
+
+  n is the piece count, z the total payload length, d this piece. The client asks for 0, learns n from it, and asks for
+  the rest. The match document is fetched once per page load and memoised: a fragment change does not reload the page.
+-->
+<h1>QOLLOCK post-game map feed</h1>
+<p>This page answers <code>document.title</code> for the QOLLOCK mod. It fetches public match data from
+<code>api.deadlock-api.com</code> and stores nothing.</p>
+<p id="state">idle</p>
+<script>
+(function () {
+  "use strict";
+
+  var PREFIX = "NSMD:";      // the client's title prefix (pg_map_feed.js)
+  var PROTO = 1;             // the client's protocol version
+  var CHUNK = 3600;          // characters per reply; the game cuts HTMLTitle at 4096
+  var API = "https://api.deadlock-api.com";
+  var TIMEOUT_MS = 20000;    // one request; the client waits 25 s for the first piece
+  var MAX_MATCH = 4 * 1024 * 1024; // a runaway answer is refused rather than cut into 1,200 messages
+  var RESOLUTION = 16383;    // match_paths x_resolution / y_resolution
+  var CUT_UNITS_S = 1500;    // a faster step than this is a respawn or a teleport: never interpolate across it
+  var KEYFRAME_S = 5;        // the keyframe step (docs/FINDINGS.md §8 arithmetic)
+  var MAP_RADIUS = 10752;    // Chebyshev half-width of the map square (docs/FINDINGS.md §8)
+
+  var state = document.getElementById("state");
+  // A status title must NOT start with PREFIX: the client would try to parse it as a reply.
+  var say = function (text) { if (state) state.textContent = text; try { document.title = "QOLLOCK map feed: " + text; } catch (e) { /* no title */ } };
+  var reply = function (message) { document.title = PREFIX + JSON.stringify(message); };
+
+  // ---------- assets, fetched once per page load ----------
+  var assets = { items: null, positions: null, waiting: null };
+  function get(url, limit, done) {
+    var xhr = null;
+    try {
+      xhr = new XMLHttpRequest();
+      xhr.open("GET", url);
+      xhr.timeout = TIMEOUT_MS;
+    } catch (error) {
+      done("no request", null);
+      return;
+    }
+    xhr.onload = function () {
+      if (xhr.status === 404) { done("404", null); return; }
+      if (xhr.status !== 200) { done("http " + xhr.status, null); return; }
+      if (limit && xhr.responseText.length > limit) { done("too big", null); return; }
+      var data = null;
+      try { data = JSON.parse(xhr.responseText); } catch (error) { done("bad json", null); return; }
+      done("", data);
+    };
+    xhr.onerror = function () { done("network", null); };
+    xhr.ontimeout = function () { done("timeout", null); };
+    try { xhr.send(); } catch (error) { done("no request", null); }
+  }
+  // The 250 upgrade ids and the 16 objective slots, so the page classifies and places with the API's own data rather
+  // than with a copy of the mod's generated tables.
+  function loadAssets(done) {
+    if (assets.items && assets.positions) { done(""); return; }
+    if (assets.waiting) { assets.waiting.push(done); return; }
+    assets.waiting = [done];
+    var left = 2;
+    var finish = function (error) {
+      left--;
+      if (error) { say(error); }
+      if (left > 0) return;
+      var waiters = assets.waiting || [];
+      assets.waiting = null;
+      for (var w = 0; w < waiters.length; w++) waiters[w](assets.items && assets.positions ? "" : (error || "no assets"));
+    };
+    get(API + "/v1/assets/items", 0, function (error, list) {
+      if (!error && Array.isArray(list)) {
+        var upgrades = {};
+        for (var i = 0; i < list.length; i++) if (list[i] && list[i].type === "upgrade") upgrades[list[i].id] = 1;
+        assets.items = upgrades;
+      }
+      finish(error);
+    });
+    get(API + "/v1/assets/map", 4 * 1024 * 1024, function (error, data) {
+      if (!error && data && data.objective_positions) assets.positions = data.objective_positions;
+      finish(error);
+    });
+  }
+
+  // ---------- one match ----------
+  var matches = {};
+  function loadMatch(id, done) {
+    var entry = matches[id];
+    if (entry && entry.state !== "loading") { done(entry.error, entry.payload); return; }
+    if (entry) { entry.waiters.push(done); return; }
+    entry = matches[id] = { state: "loading", payload: null, error: "", waiters: [done] };
+    var finish = function (error, payload) {
+      entry.state = error ? "error" : "done";
+      entry.payload = payload || null;
+      entry.error = error || "";
+      var waiters = entry.waiters;
+      entry.waiters = [];
+      for (var w = 0; w < waiters.length; w++) waiters[w](entry.error, entry.payload);
+    };
+    loadAssets(function (assetError) {
+      if (assetError) { finish(assetError, null); return; }
+      get(API + "/v1/matches/" + id + "/metadata", MAX_MATCH, function (error, data) {
+        if (error) { finish(error, null); return; }
+        var payload = null;
+        try { payload = encode(data && data.match_info ? data.match_info : data); } catch (problem) { finish("encode", null); return; }
+        finish("", payload);
+      });
+    });
+  }
+
+  // ---------- encode (mirrors pg_map_feed.js encode(); the offline test checks the two agree) ----------
+  function world(box, qx, qy) {
+    return { x: box[0] + qx / RESOLUTION * (box[1] - box[0]), y: box[2] + qy / RESOLUTION * (box[3] - box[2]) };
+  }
+  function quantise(box, x, y) {
+    var spanX = box[1] - box[0];
+    var spanY = box[3] - box[2];
+    return [Math.round(spanX ? (x - box[0]) / spanX * RESOLUTION : 0), Math.round(spanY ? (y - box[2]) / spanY * RESOLUTION : 0)];
+  }
+  function sample(path, index) {
+    return world([+path.x_min, +path.x_max, +path.y_min, +path.y_max], +path.x_pos[index] || 0, +path.y_pos[index] || 0);
+  }
+  function speed(a, b, seconds) {
+    var dx = b.x - a.x;
+    var dy = b.y - a.y;
+    return seconds > 0 ? Math.sqrt(dx * dx + dy * dy) / seconds : Infinity;
+  }
+  // Every step-th sample, plus every sample a straight line cannot cross: a segment faster than CUT_UNITS_S and the
+  // first living sample after a dead run. Exactly one keyframe per dead run carries health 0 at the death spot, because
+  // the API writes x_pos = y_pos = 0 while dead, which decodes to that player's own box corner.
+  function keyframes(path, step) {
+    var samples = path.x_pos ? path.x_pos.length : 0;
+    var health = path.health || [];
+    var out = [];
+    var prev = -1;
+    var wasDead = false;
+    for (var s = 0; s < samples; s++) {
+      if (+health[s] === 0) {
+        if (!wasDead) out.push({ s: s, dead: true });
+        wasDead = true;
+        continue;
+      }
+      var emit = prev < 0 || wasDead || s % step === 0;
+      if (!emit) emit = speed(sample(path, prev), sample(path, s), s - prev) > CUT_UNITS_S;
+      if (emit) { out.push({ s: s, dead: false }); prev = s; }
+      wasDead = false;
+    }
+    var last = samples - 1;
+    if (last >= 0 && prev >= 0 && prev !== last && +health[last] !== 0) out.push({ s: last, dead: false });
+    return out;
+  }
+  function nearest(deaths, seconds) {
+    var best = null;
+    var bestGap = Infinity;
+    for (var d = 0; d < deaths.length; d++) {
+      var gap = Math.abs(deaths[d][0] - seconds);
+      if (gap < bestGap) { best = deaths[d]; bestGap = gap; }
+    }
+    return best && bestGap <= 8 ? best : null;
+  }
+  function round(value, places) {
+    var f = Math.pow(10, places);
+    return Math.round(value * f) / f;
+  }
+  function objectiveRows(info) {
+    var positions = assets.positions || {};
+    var kinds = ["core", "guardian", "guardian", "guardian", "guardian", "walker", "walker", "walker", "walker", "titan",
+      "shrine", "shrine", "base", "base", "base", "base"];
+    var list = info.objectives || [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var destroyed = Math.round(+list[i].destroyed_time_s || 0);
+      if (!(destroyed > 0)) continue;
+      var team = +list[i].team === 1 ? 1 : 0;
+      var id = +list[i].team_objective_id;
+      var kind = kinds[id] || "objective";
+      var name = "";
+      if (kind === "core") name = "team" + team + "_core";
+      else if (kind === "titan") name = "team" + team + "_titan";
+      else if (kind === "guardian") name = "team" + team + "_tier1_" + id;
+      else if (kind === "walker") name = "team" + team + "_tier2_" + (id - 4);
+      var slot = positions[name];
+      if (!slot) continue; // shrines, base guardians and unused lanes have no published position
+      out.push([team, kind, destroyed, +slot.left_relative, +slot.top_relative]);
+    }
+    out.sort(function (a, b) { return a[2] - b[2]; });
+    return out;
+  }
+  function encode(info) {
+    var paths = (info.match_paths && info.match_paths.paths) || [];
+    var interval = +(info.match_paths && info.match_paths.interval_s) || 1;
+    var step = Math.max(1, Math.round(KEYFRAME_S / Math.max(1, interval)));
+    var byPath = {};
+    for (var p = 0; p < paths.length; p++) byPath[String(paths[p].player_slot)] = paths[p];
+    var upgrade = assets.items || {};
+    var players = info.players || [];
+    var pl = [];
+    for (var i = 0; i < players.length; i++) {
+      var player = players[i];
+      var path = byPath[String(player.player_slot)];
+      if (!path || !path.x_pos || !path.x_pos.length) continue;
+      var box = [+path.x_min, +path.x_max, +path.y_min, +path.y_max];
+      var deaths = [];
+      var details = player.death_details || [];
+      for (var d = 0; d < details.length; d++) {
+        var t = Math.round(+details[d].game_time_s);
+        if (!isFinite(t)) continue;
+        var pos = details[d].death_pos || {};
+        deaths.push([t, round(+pos.x || 0, 2), round(+pos.y || 0, 2),
+          isFinite(+details[d].killer_player_slot) ? +details[d].killer_player_slot : -1,
+          Math.round(+details[d].death_duration_s || 0)]);
+      }
+      deaths.sort(function (a, b) { return a[0] - b[0]; });
+      var row = { s: +player.player_slot, tm: +player.team === 1 ? 1 : 0, h: +player.hero_id || 0, a: +player.account_id || 0,
+        bx: box, i: [], x: [], y: [], hp: [], mv: [], ct: [], d: deaths };
+      var picks = keyframes(path, step);
+      for (var k = 0; k < picks.length; k++) {
+        var at = picks[k].s;
+        row.i.push(at);
+        if (picks[k].dead) {
+          var death = nearest(deaths, at * interval);
+          var spot = death ? { x: death[1], y: death[2] } : sample(path, Math.max(0, at - 1));
+          var q = quantise(box, spot.x, spot.y);
+          row.x.push(q[0]);
+          row.y.push(q[1]);
+          row.hp.push(0);
+          row.mv.push(0);
+          row.ct.push(0);
+        } else {
+          row.x.push(+path.x_pos[at] || 0);
+          row.y.push(+path.y_pos[at] || 0);
+          row.hp.push(Math.max(1, Math.round(+path.health[at] || 0)));
+          row.mv.push(+(path.move_type && path.move_type[at]) || 0);
+          row.ct.push(+(path.combat_type && path.combat_type[at]) || 0);
+        }
+      }
+      var worth = [];
+      var stats = player.stats || [];
+      for (var s2 = 0; s2 < stats.length; s2++) {
+        if (isFinite(+stats[s2].time_stamp_s) && isFinite(+stats[s2].net_worth)) worth.push([+stats[s2].time_stamp_s, +stats[s2].net_worth]);
+      }
+      worth.sort(function (a, b) { return a[0] - b[0]; });
+      if (worth.length && worth[0][0] > 0) worth.unshift([0, 0]);
+      var items = [];
+      var levels = [];
+      var list = player.items || [];
+      for (var n = 0; n < list.length; n++) {
+        var id = +list[n].item_id;
+        var when = Math.round(+list[n].game_time_s);
+        if (!isFinite(id) || !isFinite(when)) continue;
+        if (!upgrade[id]) { if (levels[levels.length - 1] !== when) levels.push(when); continue; }
+        items.push([id, when, Math.round(+list[n].sold_time_s) || 0, +list[n].upgrade_id || 0]);
+      }
+      items.sort(function (a, b) { return a[1] - b[1]; });
+      levels.sort(function (a, b) { return a - b; });
+      row.nw = worth;
+      row.it = items;
+      row.lv = levels;
+      pl.push(row);
+    }
+    var bosses = [];
+    var mid = info.mid_boss || [];
+    for (var b = 0; b < mid.length; b++) {
+      var killed = Math.round(+mid[b].destroyed_time_s || 0);
+      if (killed > 0) bosses.push([+mid[b].team_claimed === 1 ? 1 : 0, killed]);
+    }
+    return { v: PROTO, mid: +info.match_id || 0, dur: +info.duration_s || 0, iv: interval, kf: step, res: RESOLUTION,
+      pl: pl, ob: objectiveRows(info), mb: bosses };
+  }
+  // ASCII only, cut into title-sized pieces.
+  function pack(payload) {
+    var text = JSON.stringify(payload);
+    if (/[^\x20-\x7e]/.test(text)) throw new Error("not ascii");
+    var parts = [];
+    for (var at = 0; at < text.length; at += CHUNK) parts.push(text.slice(at, at + CHUNK));
+    return parts.length ? parts : [""];
+  }
+
+  // ---------- the channel ----------
+  function handle() {
+    var request = null;
+    try { request = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch (error) { return; }
+    if (!request || typeof request.i !== "string" || request.i.length > 80) return;
+    if (request.o === "hello") {
+      reply({ i: request.i, o: "ready", ok: true, v: PROTO, h: location.href });
+      return;
+    }
+    if (request.o !== "md") return;
+    var id = String(request.m);
+    var index = +request.c;
+    if (!/^\d{1,12}$/.test(id) || !(index >= 0) || index > 4096) { reply({ i: request.i, o: "md", ok: false, e: "invalid_request" }); return; }
+    say("match " + id);
+    loadMatch(id, function (error, payload) {
+      if (error) { say(error); reply({ i: request.i, o: "md", ok: false, e: String(error).slice(0, 40) }); return; }
+      var parts = null;
+      try { parts = pack(payload); } catch (problem) { reply({ i: request.i, o: "md", ok: false, e: "encode" }); return; }
+      if (!(index < parts.length)) { reply({ i: request.i, o: "md", ok: false, e: "no such chunk" }); return; }
+      say("match " + id + ", " + parts.length + " pieces");
+      reply({ i: request.i, o: "md", ok: true, c: index, n: parts.length, z: parts.join("").length, d: parts[index] });
+    });
+  }
+
+  window.addEventListener("hashchange", handle);
+  // The first load already carries a request in its fragment: answering it saves the client a blank-page retry.
+  if (location.hash.length > 1) handle();
+})();
+</script>
+</html>
