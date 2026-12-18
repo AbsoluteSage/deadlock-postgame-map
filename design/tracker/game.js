@@ -51,8 +51,8 @@ async function load(){
   document.title='2DPS:MATCH '+id;
   var p=await Promise.all([getMeta(id),replaySource(id),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
   var info=p[0].match_info||p[0],MF=p[1],heroes=p[2],items=p[3],map=p[4];
-  var H={};heroes.forEach(function(h){H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image}});
-  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img,s:i.item_slot_type};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
+  var H={};heroes.forEach(function(h){var it=h.items||{};H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image,sig:[it.signature1,it.signature2,it.signature3,it.signature4]}});
+  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img,s:i.item_slot_type,cls:i.class_name,at:i.ability_type,hero:i.hero};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
   var names={};try{var ids=info.players.map(function(x){return x.account_id}).join(',');(await jget(API+'/players/steam?account_ids='+ids)).forEach(function(x){names[x.account_id]=x.personaname})}catch(e){}
   var DUR=info.duration_s,M={mid:id,duration:DUR,radius:10752,players:[],pos:{},alive:{},net:{},deaths:[],items:[],result:[]},D={players:{},dmgSrc:{},mat:{},heroDamage:0,hits:[],casts:[]};
   var team={};info.players.forEach(function(pl){team[pl.player_slot]=pl.team});
@@ -69,7 +69,7 @@ async function load(){
     // net worth every 10 s, interpolated between the stat samples
     var nets=[],k=0;for(var t2=0;t2<=DUR;t2+=10){while(k<st.length-1&&st[k+1].time_stamp_s<=t2)k++;var a=st[k],b=st[k+1],v;if(!a)v=0;else if(!b||t2<=a.time_stamp_s)v=a.net_worth;else v=a.net_worth+(b.net_worth-a.net_worth)*(t2-a.time_stamp_s)/(b.time_stamp_s-a.time_stamp_s);nets.push(Math.round(v))}M.net[s]=nets;
     // deaths
-    var dl=[];(pl.death_details||[]).forEach(function(d){M.deaths.push({t:d.game_time_s,victim:s,killer:d.killer_player_slot||0,assists:[],headshot:false});dl.push([d.game_time_s,d.killer_player_slot||0,d.death_duration_s,d.death_pos&&d.death_pos.x,d.death_pos&&d.death_pos.y])});
+    var dl=[];(pl.death_details||[]).forEach(function(d){M.deaths.push({t:d.game_time_s,victim:s,killer:d.killer_player_slot&&d.killer_player_slot!==s?d.killer_player_slot:0,assists:[],headshot:false});dl.push([d.game_time_s,d.killer_player_slot||0,d.death_duration_s,d.death_pos&&d.death_pos.x,d.death_pos&&d.death_pos.y])});
     D.players[s]={stats:st,gold_sources:(last.gold_sources||[]).map(function(g){return{s:g.source,gold:g.gold||0}}),accolades:pl.accolades||[],mvp:pl.mvp_rank,items:(pl.items||[]).map(function(i){return[i.game_time_s,i.item_id,i.upgrade_id,i.sold_time_s]}),deaths:dl,lane:pl.assigned_lane};
     M.players.push({slot:s,account:pl.account_id,name:names[pl.account_id]||'',team:pl.team,hero:pl.hero_id,lane:pl.assigned_lane,final:final});
   });
@@ -84,14 +84,16 @@ async function load(){
   M.result=[{team:0,score:kt[0],win:info.winning_team===0?1:0},{team:1,score:kt[1],win:info.winning_team===1?1:0}];
   M.players.sort(function(a,b){return a.team-b.team||a.slot-b.slot});
   M.you=null;if(QP.you){M.players.forEach(function(m){if(String(m.account)===String(QP.you))M.you=m.slot})}
-  var want=['items','deaths','heroDamage','board'],fam={},got=await PSQ.getFamilies(MF,id,want);
+  var want=['items','deaths','heroDamage','board','casts'],fam={},got=await PSQ.getFamilies(MF,id,want);
   want.forEach(function(n,i){if(got[n])fam[n]=got[n]});
   var SLOTS=PSQ.slotMap(MF,M.players);
   if(fam.deaths&&fam.deaths.length){
-    if(!M.deaths.length)fam.deaths.forEach(function(r){M.deaths.push({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})});
+    if(!M.deaths.length)fam.deaths.forEach(function(r){M.deaths.push({t:r.t,victim:r.victim,killer:r.killer&&r.killer!==r.victim?r.killer:0,headshot:!!r.headshot,assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})});
     else{var byT={};fam.deaths.forEach(function(r){byT[r.t]=r});M.deaths.forEach(function(d){var r=byT[d.t];if(r&&(!d.assists||!d.assists.length))d.assists=[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})}
     M.deaths.sort(function(a,b){return a.t-b.t});
   }
+  // A death the replay credits to the victim (fell, own ability) is nobody's kill: no team gets it, as on the scoreboard.
+  M.deaths.forEach(function(d){if(d.killer===d.victim)d.killer=0});
   var RN={};((MF&&MF.doc&&MF.doc.players)||[]).forEach(function(x){if(x.name)RN[x.account]=x.name});M.players.forEach(function(p){if(!p.name&&RN[p.account])p.name=RN[p.account]});
   var HAVE=PSQ.have(MF);
   return{M:M,D:D,CAT:CAT,H:H,fam:fam,HAVE:HAVE,MF:MF,SLOTS:SLOTS,OBJ:info.objectives||[],MID:info.mid_boss||[],OP:map.objective_positions||{},mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
@@ -141,7 +143,7 @@ const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.vict
 // ---------- UI state ----------
 const mb=$('mb'),cv=$('cv'),cx=cv.getContext('2d'),toks={};
 for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',pcol(p));b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
-const NEED={board:['board'],fights:['deaths'],kills:['deaths'],abilities:['items']};
+const NEED={board:['board'],fights:['deaths'],kills:['deaths'],abilities:['casts']};
 const HAS=k=>(NEED[k]||[]).every(f=>!!HAVE[f]);
 const TABS=[['overview','Overview'],['board','Scoreboard'],['players','Players'],['fights','Fights'],['kills','Kills'],['objectives','Objectives'],['teams','Teams'],['vs','VS'],['career','Career'],['souls','Souls'],['damage','Damage'],['abilities','Abilities'],['verdicts','Verdicts']];
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-selected="${k===st.tab}" aria-disabled="${HAS(k)?'false':'true'}" style="${HAS(k)?'':'opacity:.45'}" title="${HAS(k)?'':'needs '+NEED[k].join(' + ')}">${l}</button>`).join('');
@@ -167,9 +169,9 @@ function fightsPane(){
 // ---------- kill feed ----------
 // Every death in the replay's own record, oldest first. A death more than 8 s after the one before starts a new fight,
 // and the row gets a gap above it, so the list reads in the same groups as the Fights tab.
-const feed=(fam.deaths||[]).map(r=>({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,
+const feed=(fam.deaths||[]).map(r=>({t:r.t,victim:r.victim,killer:r.killer&&r.killer!==r.victim?r.killer:0,self:r.killer>0&&r.killer===r.victim,headshot:!!r.headshot,
  assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(x=>x>0&&x!==r.victim&&x!==r.killer)})).sort((a,b)=>a.t-b.t);
-const kfWho=(s,cls)=>{const p=SLOTS[s];if(!s||!p)return `<span class="kf-p kf-env ${cls}">Creep or boss</span>`;
+const kfWho=(s,cls,self)=>{const p=SLOTS[s];if(!s||!p)return `<span class="kf-p kf-env ${cls}">${self?'Own death':'Creep or boss'}</span>`;
  return `<span class="kf-p ${cls}" style="--c:${C[p.team]}">${icon(p)?`<img src="${icon(p)}" alt="">`:''}<span>${esc(pname(p))}</span></span>`};
 const kfMate=s=>{const p=SLOTS[s];if(!p)return '';return icon(p)?`<img src="${icon(p)}" alt="${esc(pname(p))}" title="${esc(pname(p))}" style="--c:${C[p.team]}">`:`<i style="--c:${C[p.team]}">${esc(pname(p))}</i>`};
 function killsPane(){
@@ -183,11 +185,11 @@ function killsPane(){
  let last=-99;
  const body=rows.map(e=>{const gap=e.t-last>8;last=e.t;const k=SLOTS[e.killer];
   return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" style="--k:${k?C[k.team]:'var(--mute)'}">
-   <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer')}</td>
+   <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer',e.self)}</td>
    <td class="l">${kfWho(e.victim,'kf-victim')}${e.headshot?'<span class="kf-hs">headshot</span>':''}</td>
    <td class="l kf-as">${e.assists.map(kfMate).join('')||'<span class="muted">—</span>'}</td></tr>`}).join('');
  return `<section class="card"><h2>Kill feed <small>${feed.length} deaths from the replay</small></h2>
-  <div class="kf-sum"><span style="color:${C[0]}">${TN[0]} ${byTeam[0]}</span><span style="color:${C[1]}">${TN[1]} ${byTeam[1]}</span>${env?`<span class="muted">${env} by creeps or bosses</span>`:''}</div>
+  <div class="kf-sum"><span style="color:${C[0]}">${TN[0]} ${byTeam[0]}</span><span style="color:${C[1]}">${TN[1]} ${byTeam[1]}</span>${env?`<span class="muted">${env} by ${feed.some(e=>e.self)?'creeps, bosses or themselves':'creeps or bosses'}</span>`:''}</div>
   <div class="kf-mode" role="group" aria-label="Which kills to list"><button data-kf="all" aria-pressed="${mode==='all'}">Every kill</button><button data-kf="sel" aria-pressed="${mode==='sel'}" style="--c:${selP?C[selP.team]:'var(--tx)'}">Only ${selP?esc(pname(selP)):'the selected player'}</button>
   ${mode==='sel'&&mine?`<span class="muted">${mine.k} kills, ${mine.d} deaths, ${mine.a} assists. Pick another player on the map to switch.</span>`:''}</div>
   <div class="kf-wrap"><table class="kf"><thead><tr><th>Clock</th><th class="l">Killed by</th><th class="l">Died</th><th class="l">Assists</th></tr></thead><tbody>${body||`<tr><td colspan="4" class="l muted">No kills, deaths or assists for this player.</td></tr>`}</tbody></table></div>
@@ -456,14 +458,36 @@ function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'al
  <div class="row2"><section class="card"><h2>Most played teammates</h2>${mt}</section>
  <section class="card"><h2>Heroes getting stronger or weaker</h2>${trend}</section></div>
  <section class="card"><h2>Most played heroes <small>in this range</small></h2>${top.length?`<div class="cr-heroes">${top.map(([h,o])=>`<div>${H[h]&&H[h].icon?`<img src="${H[h].icon}" alt="">`:''}<b>${esc(H[h]?H[h].name:'Hero '+h)}</b><span>${o.n} games · ${Math.round(o.w/o.n*100)}% wins</span></div>`).join('')}</div>`:'<p class="muted">No games in this range.</p>'}</section>`}
+// ---------- abilities: casts from the helper's casts family ----------
+// One row per ability use the game announces (ImportantAbilityUsed). The ability id is the same id space as items,
+// so names and icons come from /assets/items; slots are the replay's, matched to players through SLOTS by account.
 function abilitiesPane(){
- if(!HAS('abilities'))return missingCard('Abilities',NEED.abilities);
- const rows=(fam.items||[]).slice().sort((a,b)=>a.t-b.t);
- if(!rows.length)return missingCard('Abilities',NEED.abilities);
- const counts={};rows.forEach(r=>{counts[r.slot]=(counts[r.slot]||0)+1});
- return `<div class="row2">${[0,1].map(t=>`<section class="card"><h2 style="color:${C[t]}">${TN[t]} builds</h2>${P.filter(p=>p.team===t).map(p=>`<div class="muted" style="margin:0 0 6px"><b>${pname(p)}</b> · ${counts[p.slot]||0} purchases</div>`).join('')}</section>`).join('')}</div>
- <section class="card"><h2>Every purchase and upgrade</h2><p class="muted">What each player bought or upgraded, and when.${HAVE.casts?'':' Cast counts are a different family and this manifest does not carry them.'}</p>
- <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?`<span style="color:${itemCol(r.item)}">${esc(c.n)}</span>`:'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
+ const rows=fam.casts||[];
+ if(!HAS('abilities')||!rows.length)return `<section class="card"><h2>Abilities</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">No ability casts for this match.</p><p class="muted" style="margin:0">${MF&&MF.doc?`Cast counts come from the helper's casts family. This match's data came from the ${MF.source} and has no casts, most likely because it was read before casts were added. Reading the replay again with the current helper adds them.`:'Nothing answered on 127.0.0.1:47615, so this page has no replay data for this match. Start the helper and reopen the match.'}</p></section>`;
+ const by={},all={};let total=0;
+ for(const r of rows){const p=SLOTS[r.slot];if(!p)continue;const o=by[p.slot]=by[p.slot]||{n:0,ab:{}};o.n++;o.ab[r.ability]=(o.ab[r.ability]||0)+1;total++;
+  const a=all[r.ability]=all[r.ability]||{n:0,who:{}};a.n++;a.who[p.slot]=(a.who[p.slot]||0)+1}
+ const isAb=id=>!CAT[id]||CAT[id].t==='ability',mins=Math.max(1,DUR/60);
+ const order=(p,ids)=>{const sig=(H[p.hero]&&H[p.hero].sig)||[],ix=id=>{const i=CAT[id]?sig.indexOf(CAT[id].cls):-1;return i<0?9:i};return ids.sort((a,b)=>ix(a)-ix(b)||by[p.slot].ab[b]-by[p.slot].ab[a])};
+ const abIcon=(id,cls='ca-i')=>CAT[id]&&CAT[id].f?`<img class="${cls}" src="${esc(CAT[id].f)}" alt="">`:`<span class="${cls} ca-none"></span>`;
+ const teamN=t=>P.filter(p=>p.team===t).reduce((a,p)=>a+((by[p.slot]||{}).n||0),0);
+ const top=Object.entries(all).filter(([id])=>isAb(+id)).sort((a,b)=>b[1].n-a[1].n);
+ const busiest=P.slice().sort((a,b)=>((by[b.slot]||{}).n||0)-((by[a.slot]||{}).n||0))[0];
+ const ult=Object.entries(all).filter(([id])=>CAT[id]&&CAT[id].at==='ultimate').reduce((a,[,o])=>a+o.n,0);
+ const block=p=>{const o=by[p.slot]||{n:0,ab:{}},ids=Object.keys(o.ab).map(Number),abs=order(p,ids.filter(isAb)),items=ids.filter(id=>!isAb(id)).sort((a,b)=>o.ab[b]-o.ab[a]),mx=Math.max(1,...abs.map(id=>o.ab[id]));
+  return `<div class="ca-p click${p.slot===st.sel?' me':''}" data-ca="${p.slot}" style="--c:${C[p.team]}"><div class="ca-h">${who(p)}<span class="num"><b>${o.n}</b> casts<small>${(o.n/mins).toFixed(1)} a minute</small></span></div>
+   ${abs.map(id=>`<div class="ca-r">${abIcon(id)}<span class="ca-n">${esc(CAT[id]?CAT[id].n:'Ability '+id)}${CAT[id]&&CAT[id].at==='ultimate'?'<em>ult</em>':''}</span><div class="bar"><i style="width:${o.ab[id]/mx*100}%;background:${C[p.team]}"></i></div><b class="num">${o.ab[id]}</b></div>`).join('')||'<p class="muted" style="margin:4px 0">No ability casts recorded.</p>'}
+   ${items.length?`<div class="ca-it"><small>Item actives</small>${items.map(id=>`<span title="${esc(CAT[id]?CAT[id].n:'Item '+id)}">${abIcon(id,'ca-ii')}<b class="num">${o.ab[id]}</b></span>`).join('')}</div>`:''}</div>`};
+ return `<section class="card"><h2>Ability casts <small>from the replay</small></h2><div class="tiles">
+  <div class="tile"><b>${fmtN(total)}</b><span>casts in the match<br>${(total/mins).toFixed(0)} a minute</span></div>
+  <div class="tile"><b style="white-space:nowrap;font-size:24px;line-height:1.25"><em style="font-style:normal;color:${C[0]}">${fmtN(teamN(0))}</em> <em style="font-style:normal;color:var(--mute)">/</em> <em style="font-style:normal;color:${C[1]}">${fmtN(teamN(1))}</em></b><span>casts by Amber / Sapphire</span></div>
+  ${top[0]?`<div class="tile ca-top">${abIcon(+top[0][0])}<div><b>${top[0][1].n}</b><span>${esc(CAT[top[0][0]]?CAT[top[0][0]].n:'?')}, the most used ability</span></div></div>`:''}
+  ${busiest&&by[busiest.slot]?`<div class="tile"><b style="color:${C[busiest.team]}">${by[busiest.slot].n}</b><span>${esc(pname(busiest))} cast the most</span></div>`:''}
+  <div class="tile"><b>${fmtN(ult)}</b><span>ultimates used</span></div></div></section>
+ <div class="row2">${[0,1].map(t=>`<section class="card"><div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}</span><small>${fmtN(teamN(t))} casts</small></div>${P.filter(p=>p.team===t).sort((a,b)=>((by[b.slot]||{}).n||0)-((by[a.slot]||{}).n||0)).map(block).join('')}</section>`).join('')}</div>
+ <section class="card"><h2>Most used abilities <small>whole match</small></h2><table><thead><tr><th class="l">Ability</th><th class="l">Used by</th><th>Casts</th><th>A minute</th></tr></thead><tbody>${top.slice(0,12).map(([id,o])=>{const s=+Object.keys(o.who).sort((a,b)=>o.who[b]-o.who[a])[0],p=bySlot[s];
+  return `<tr class="click" data-s="${s}"><td class="l"><span class="ca-tn">${abIcon(+id)}${esc(CAT[id]?CAT[id].n:'Ability '+id)}</span></td><td class="l">${p?who(p):''}</td><td class="num">${o.n}</td><td class="num muted">${(o.n/mins).toFixed(1)}</td></tr>`}).join('')}</tbody></table>
+  <p class="muted" style="margin:10px 0 0;font-size:13px">Counted from the casts the game announces. Movement (dash, jump, slide, parry, ziplines) is not part of it, and an ability that is held or channelled counts once per use.</p></section>`}
 function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
  el.querySelectorAll('button[data-bv]').forEach(b=>b.onclick=()=>{st.bv=b.dataset.bv;pane()});
@@ -475,14 +499,17 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
  el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;draw()});
- el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));live()}
+ el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
+ el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
  const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
-function overview(){const win=M.result.find(r=>r.win==1);const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
+function overview(){const win=M.result.find(r=>r.win==1);
+ // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
+ const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
  const f0=[0,1].map(t=>fights.filter(f=>f.winner===t).length);
  return `<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
- <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${M.deaths.length}</b><span>kills in the match</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div><div class="tile"><b>${M.deaths.length}</b><span>deaths with positions</span></div></div></section>
+ <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${pk}</b><span>player kills</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div>${other?`<div class="tile"><b>${M.deaths.length}</b><span>deaths in total, ${other} of them to creeps, bosses or themselves</span></div>`:''}</div></section>
  <section class="card"><h2>Kill feed up to the clock</h2><div class="feed" id="feed"></div></section>`}
 function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s],f=p.final,dp=D.players[s]||{};const lead=teamNet(p.team,1200)-teamNet(1-p.team,1200);
  const tile=(b,l,c='')=>`<div class="tile ${c}"><b>${b}</b><span>${l}</span></div>`;

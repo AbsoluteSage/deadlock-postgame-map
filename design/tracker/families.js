@@ -280,7 +280,7 @@ function pqReadColumn(bytes, meta, leaf) {
   function deathsOf(rows) {
     return (rows || []).map(function (r) {
       return {
-        t: r.t, victim: r.victim, killer: r.killer || 0, headshot: !!r.headshot,
+        t: r.t, victim: r.victim, killer: r.killer && r.killer !== r.victim ? r.killer : 0, headshot: !!r.headshot,
         assists: [r.a1, r.a2, r.a3, r.a4, r.a5].filter(function (x) { return x > 0 && x !== r.victim; })
       };
     });
