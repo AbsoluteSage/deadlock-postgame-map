@@ -197,3 +197,10 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 /* The Idol's carrier: a gold ring and a star on the token itself, so it reads above the canvas. */
 .tok.idol{border-color:#ffd34d;box-shadow:0 0 0 2px #000a,0 0 16px #ffd34d,0 0 0 6px #ffd34d55}
 .tok.idol::after{content:"\2605";position:absolute;right:-9px;top:-11px;font:700 15px/1 var(--ui);color:#ffd34d;text-shadow:0 0 3px #000,0 0 6px #000}
+
+/* souls and damage by source */
+.sx-seg{margin:0 0 10px}.sx-bar{height:12px}.sx-cell{min-width:150px}
+.sx-leg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:0 2px 10px;font-size:13px;color:var(--mute)}
+.sx-leg i,.sx-list i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.sx-h{margin:0 0 8px;font-size:15px}.sx-h small{color:var(--mute);font-weight:500}
+.sx-list{display:grid;gap:4px;margin-top:10px;font-size:14px}.sx-list span{display:flex;align-items:center}.sx-list b{margin-left:auto;font-variant-numeric:tabular-nums}.sx-list em{font-style:normal;color:var(--mute);width:44px;text-align:right}

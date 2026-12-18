@@ -195,7 +195,33 @@ const heldItems={};(fam.items||[]).slice().sort((a,b)=>a.t-b.t).forEach(r=>{cons
  if(r.sell){const i=h.lastIndexOf(r.item);if(i>=0)h.splice(i,1)}else h.push(r.item)});
 const statAt=(s,t,k)=>{const a=lastSamples(s);let p0={time_stamp_s:0},v0=0;for(const x of a){const v=x[k]||0;if(x.time_stamp_s>=t){const span=x.time_stamp_s-p0.time_stamp_s;return span>0?v0+(v-v0)*(t-p0.time_stamp_s)/span:v}p0=x;v0=v}return v0};
 const farmEnd=s=>{const x=stats(s)||{};return{tk:x.creep_kills||0,ck:x.neutral_kills||0,ts:x.gold_lane_creep||0,cs:x.gold_neutral_creep||0}};
+// ---------- souls and damage by source (own code, see sources.js) ----------
+const SGROUPS=[['hero','Hero kills','#f5b042'],['assist','Assists','#ffd166'],['lane','Lane troopers','#69e0a2'],['camp','Camp monsters','#6aa5ff'],['boss','Bosses','#c58aff'],['treasure','Treasure','#7fd4ff'],['deny','Denies','#ff9ec4'],['other','Other','#b0a4d9']];
+const DGROUPS=[['weapons','Weapons','#f5b042'],['melee','Melee','#ff9ec4'],['abilities','Abilities','#6aa5ff'],['other','Other','#b0a4d9']];
+const soulsOf=s=>SRCX.soulsBySource(D.players[s]&&D.players[s].gold_sources);
+const dmgOf=s=>SRCX.damageBySource(D.cat&&D.cat[s],(D.dmgSrc[s]||[]).filter(x=>x.type==='Items').reduce((a,x)=>a+x.hero,0),stats(s));
+const stackBar=(groups,o,tot)=>`<div class="bar sx-bar" role="img" aria-label="${groups.map(([k,l])=>l+' '+pct(o[k],tot)+'%').join(', ')}">${groups.map(([k,l,c])=>o[k]>0?`<i style="width:${o[k]/tot*100}%;background:${c}" title="${l}: ${fmtN(o[k])} (${pct(o[k],tot)}%)"></i>`:'').join('')}</div>`;
+const legend=groups=>`<div class="sx-leg">${groups.map(([k,l,c])=>`<span><i style="background:${c}"></i>${l}</span>`).join('')}</div>`;
+function boardSrc(view){
+ const win=M.result.find(r=>r.win==1),souls=view==='souls',G=souls?SGROUPS:DGROUPS;
+ const val=p=>souls?soulsOf(p.slot):dmgOf(p.slot),tot=o=>souls?o.total:o.heroes;
+ const extra=souls?[['lost','Lost to deaths']]:[['items','Item damage'],['troopers','To troopers'],['camps','To camps'],['boss','To bosses and towers']];
+ const lost=p=>(stats(p.slot)||{}).gold_death_loss||0;
+ const team=t=>{const list=P.filter(p=>p.team===t).sort((a,b)=>tot(val(b))-tot(val(a))),sum=k=>list.reduce((a,p)=>a+(k==='lost'?lost(p):val(p)[k]||0),0),big={};
+  [...G.map(g=>g[0]),...extra.map(e=>e[0]),'tot'].forEach(k=>big[k]=Math.max(...list.map(p=>k==='tot'?tot(val(p)):k==='lost'?lost(p):val(p)[k]||0)));
+  const c=(p,k)=>{const v=k==='tot'?tot(val(p)):k==='lost'?lost(p):val(p)[k]||0;return `<td class="num${v&&v===big[k]?' sb-top':''}">${v?fmtK(v):'-'}</td>`};
+  return `<section class="card sb-team" style="--c:${C[t]}"><div class="team-h" style="--c:${C[t]}"><span>${TN[t]}${win&&win.team===t?' won':''}</span><small>${fmtN(list.reduce((a,p)=>a+tot(val(p)),0))} ${souls?'souls counted':'damage to enemy heroes'}</small></div>
+  <div class="sb-wrap"><table class="sb"><thead><tr><th class="l">Player</th><th>${souls?'Souls':'To heroes'}</th>${G.map(g=>`<th>${g[1]}</th>`).join('')}${extra.map(e=>`<th>${e[1]}</th>`).join('')}<th class="l">Share</th></tr></thead><tbody>
+  ${list.map(p=>`<tr class="click${st.sel===p.slot?' me':''}" data-sb="${p.slot}"><td class="l">${who(p)}</td>${c(p,'tot')}${G.map(g=>c(p,g[0])).join('')}${extra.map(e=>c(p,e[0])).join('')}<td class="l sx-cell">${stackBar(G,val(p),tot(val(p))||1)}</td></tr>`).join('')}
+  </tbody><tfoot><tr><td class="l">Team</td><td class="num">${fmtK(list.reduce((a,p)=>a+tot(val(p)),0))}</td>${G.map(g=>`<td class="num">${fmtK(sum(g[0]))}</td>`).join('')}${extra.map(e=>`<td class="num">${fmtK(sum(e[0]))}</td>`).join('')}<td></td></tr></tfoot></table></div></section>`};
+ const note=souls?'Souls are counted by where they came from, up to the last recorded sample. Treasure is souls from pickups; denies are souls from denying enemy troopers. Lost to deaths is shown on its own and is not part of the total.'
+  :'Damage is what the match log credits to each source against the enemy team. Weapons, melee and abilities add up to the total. Item damage is already counted inside those, so it is shown on its own. This log counts more than the replay\'s own "damage to heroes" total, so use it for the split rather than the exact number.';
+ return legend(G)+team(0)+team(1)+`<p class="muted sb-note">${note} Click a player to follow them on the map.</p>`}
+function boardTabs(){return `<div class="seg sx-seg" role="group" aria-label="Scoreboard view">${[['main','Overview'],['souls','Souls by source'],['damage','Damage by source']].map(([k,l])=>`<button data-bv="${k}" aria-pressed="${(st.bv||'main')===k}">${l}</button>`).join('')}</div>`}
 function boardPane(){
+ if(st.bv==='souls'||st.bv==='damage')return boardTabs()+boardSrc(st.bv);
+ return boardTabs()+boardMain()}
+function boardMain(){
  const rows=Object.values(finalRow);
  if(!HAS('board')||!rows.length)return missingCard('Scoreboard',NEED.board);
  const cols=[['level','Level'],['kda','K / D / A'],['net','Souls'],['hero_dmg','Hero damage'],['obj_dmg','Objective damage'],['hero_heal','Healing'],['last_hits','Last hits'],['tk','Troopers killed'],['ck','Camp monsters killed']];
@@ -366,6 +392,7 @@ function abilitiesPane(){
  <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?esc(c.n):'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
 function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
+ el.querySelectorAll('button[data-bv]').forEach(b=>b.onclick=()=>{st.bv=b.dataset.bv;pane()});
  el.querySelectorAll('button[data-cm]').forEach(b=>b.onclick=()=>{st.cm=b.dataset.cm;pane()});
  el.querySelectorAll('button[data-cw]').forEach(b=>b.onclick=()=>{st.cw=b.dataset.cw;pane()});
  el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
@@ -392,6 +419,8 @@ function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s]
  ${tile(fmtK(f.hero_dmg),'damage to heroes')}${tile(fmtK(sm.player_damage_taken||0),'damage taken')}${tile(fmtK(f.hero_heal),'healing done')}
  ${tile(f.last_hits,'last hits')}${tile(f.denies,'denies')}${mt.acc!=null?tile(mt.acc+'%','shots that hit<br>'+fmtN(sm.shots_hit)+' of '+fmtN(sm.shots_hit+sm.shots_missed)):''}
  ${tile(sm.headshot_kills!=null?sm.headshot_kills:'-','kills by headshot')}${tile(fmtT(mt.deadS),'time spent dead ('+mt.deadPct+'% of the match)',mt.deadPct>20?'bad':'')}${tile((lead>=0?'+':'-')+fmtK(Math.abs(lead)),'team souls '+(lead>=0?'ahead':'behind')+' at 20:00',lead>=0?'good':'bad')}</div></section>
+ <section class="card"><h2>Souls and damage by source <small>${pname(p)}</small></h2><div class="row2"><div><h3 class="sx-h">Where the souls came from <small>${fmtN(soulsOf(s).total)}</small></h3>${stackBar(SGROUPS,soulsOf(s),soulsOf(s).total||1)}<div class="sx-list">${SGROUPS.map(([k,l,c])=>soulsOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(soulsOf(s)[k])}</b><em>${pct(soulsOf(s)[k],soulsOf(s).total)}%</em></span>`:'').join('')}</div></div>
+ <div><h3 class="sx-h">Damage to enemy heroes <small>${fmtN(dmgOf(s).heroes)}</small></h3>${stackBar(DGROUPS,dmgOf(s),dmgOf(s).heroes||1)}<div class="sx-list">${DGROUPS.map(([k,l,c])=>dmgOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(dmgOf(s)[k])}</b><em>${pct(dmgOf(s)[k],dmgOf(s).heroes)}%</em></span>`:'').join('')}<span class="muted">Also: ${fmtK(dmgOf(s).troopers)} to troopers, ${fmtK(dmgOf(s).camps)} to camps, ${fmtK(dmgOf(s).boss)} to bosses and towers</span></div></div></div></section>
  <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=4>No deaths</td></tr>'}</tbody></table></section>
  <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
  <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
