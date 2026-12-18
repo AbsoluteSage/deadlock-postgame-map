@@ -40,8 +40,9 @@ async function getMeta(id){
 async function load(){
   var id=QP.m&&/^\d{6,20}$/.test(QP.m)?QP.m:'';if(!id){picker();return null}
   document.getElementById('mi').textContent='Loading match '+id+'…';
-  var p=await Promise.all([getMeta(id),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
-  var info=p[0].match_info||p[0],heroes=p[1],items=p[2],map=p[3];
+  document.title='2DPS:MATCH '+id;
+  var p=await Promise.all([getMeta(id),PSQ.getManifest(id,BOXES),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
+  var info=p[0].match_info||p[0],MF=p[1],heroes=p[2],items=p[3],map=p[4];
   var H={};heroes.forEach(function(h){H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image}});
   var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
   var names={};try{var ids=info.players.map(function(x){return x.account_id}).join(',');(await jget(API+'/players/steam?account_ids='+ids)).forEach(function(x){names[x.account_id]=x.personaname})}catch(e){}
@@ -75,14 +76,23 @@ async function load(){
   M.result=[{team:0,score:kt[0],win:info.winning_team===0?1:0},{team:1,score:kt[1],win:info.winning_team===1?1:0}];
   M.players.sort(function(a,b){return a.team-b.team||a.slot-b.slot});
   M.you=null;if(QP.you){M.players.forEach(function(m){if(String(m.account)===String(QP.you))M.you=m.slot})}
-  return{M:M,D:D,CAT:CAT,H:H,mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
+  var want=['items','deaths','heroDamage'],fam={},got=await PSQ.getFamilies(MF,id,want);
+  want.forEach(function(n,i){if(got[n])fam[n]=got[n]});
+  var SLOTS=PSQ.slotMap(MF,M.players);
+  if(fam.deaths&&fam.deaths.length){
+    if(!M.deaths.length)fam.deaths.forEach(function(r){M.deaths.push({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})});
+    else{var byT={};fam.deaths.forEach(function(r){byT[r.t]=r});M.deaths.forEach(function(d){var r=byT[d.t];if(r&&(!d.assists||!d.assists.length))d.assists=[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})}
+    M.deaths.sort(function(a,b){return a.t-b.t});
+  }
+  var HAVE=PSQ.have(MF);
+  return{M:M,D:D,CAT:CAT,H:H,fam:fam,HAVE:HAVE,MF:MF,SLOTS:SLOTS,mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
 }
 
 (async function(){
 'use strict';
 'use strict';
 // ---------- data ----------
-const $=id=>document.getElementById(id);let ctx;try{ctx=await load()}catch(e){fail(e);return}if(!ctx)return;const {M,D,CAT,H}=ctx,DUR=M.duration,R=M.radius;
+const $=id=>document.getElementById(id);let ctx;try{ctx=await load()}catch(e){fail(e);return}if(!ctx)return;const {M,D,CAT,H,fam,HAVE,MF,SLOTS}=ctx,DUR=M.duration,R=M.radius;
 const C=['#f5b042','#6aa5ff'],TN=['Amber','Sapphire'];
 const P=M.players,bySlot=Object.fromEntries(P.map(p=>[p.slot,p])),Q=new URLSearchParams(location.search);
 const st={t:0,play:false,spd:20,trail:'tail',tab:Q.get('tab')||'overview',sel:(bySlot[M.you]?M.you:P.some(p=>p.slot==+Q.get('me'))?+Q.get('me'):P[0].slot),fight:null};
@@ -103,12 +113,8 @@ const stats=s=>{const a=D.players[s]&&D.players[s].stats;return a&&a.length?a[a.
 const lastSamples=s=>(D.players[s]&&D.players[s].stats)||[];
 const catName=id=>(CAT[id]&&CAT[id].n)||'Unknown source',catImg=id=>CAT[id]&&CAT[id].f?`<img src="${CAT[id].f}" alt="">`:'';
 // ---------- derived: fights ----------
-const hits=D.hits.slice().sort((a,b)=>a[0]-b[0]);
-const fights=(()=>{const out=[];let cur=null;for(const h of hits){if(!cur||h[0]-cur.end>6){if(cur)out.push(cur);cur={start:h[0],end:h[0],hits:[]}}cur.end=h[0];cur.hits.push(h)}if(cur)out.push(cur);
- return out.map(f=>{const part=new Set(),dmg=[0,0],first=f.hits[0],vx=[],vy=[],byP={};for(const h of f.hits){part.add(h[1]);part.add(h[2]);const at=bySlot[h[1]];if(at)dmg[at.team]+=h[3];byP[h[1]]=(byP[h[1]]||0)+h[3];vx.push(px(h[2],h[0]));vy.push(py(h[2],h[0]))}
-  const kills=[0,0];for(const e of M.deaths)if(e.t>=f.start-2&&e.t<=f.end+3&&bySlot[e.killer])kills[bySlot[e.killer].team]++;
-  const cx=vx.reduce((a,b)=>a+b,0)/vx.length,cy=vy.reduce((a,b)=>a+b,0)/vy.length,top=Object.entries(byP).sort((a,b)=>b[1]-a[1])[0];
-  return{start:f.start,end:f.end,len:f.end-f.start,part,dmg,kills,first:first[1],cx,cy,top:+top[0],topDmg:top[1],byP,total:dmg[0]+dmg[1],winner:kills[0]!==kills[1]?(kills[0]>kills[1]?0:1):(dmg[0]>=dmg[1]?0:1)}}).filter(f=>f.total>=1200&&f.part.size>=3)})();
+const fights=PSQ.fightsFrom(fam.deaths&&fam.deaths.length?PSQ.deathsOf(fam.deaths):M.deaths,fam.heroDamage||[],SLOTS,px,py);
+
 // ---------- derived: per-player metrics ----------
 const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.victim===s);let deadS=0;for(let t=0;t<=DUR;t++)if(dead(s,t))deadS++;
  let alone=0,aloneList=[];for(const e of mine){const mates=P.filter(q=>q.team===p.team&&q.slot!==s&&!dead(q.slot,e.t-1));const dist=mates.length?Math.min(...mates.map(q=>Math.hypot(px(q.slot,e.t)-px(s,e.t),py(q.slot,e.t)-py(s,e.t)))):99999;if(dist>4500){alone++;aloneList.push({t:e.t,dist})}}
@@ -119,8 +125,10 @@ const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.vict
 // ---------- UI state ----------
 const mb=$('mb'),cv=$('cv'),cx=cv.getContext('2d'),toks={};
 for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',C[p.team]);b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
+const NEED={fights:['deaths'],abilities:['items']};
+const HAS=k=>(NEED[k]||[]).every(f=>!!HAVE[f]);
 const TABS=[['overview','Overview'],['players','Players'],['fights','Fights'],['souls','Souls'],['damage','Damage'],['abilities','Abilities'],['verdicts','Verdicts']];
-$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-selected="${k===st.tab}">${l}</button>`).join('');
+$('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-selected="${k===st.tab}" aria-disabled="${HAS(k)?'false':'true'}" style="${HAS(k)?'':'opacity:.45'}" title="${HAS(k)?'':'needs '+NEED[k].join(' + ')}">${l}</button>`).join('');
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.tab=b.dataset.k;for(const x of $('tabs').children)x.setAttribute('aria-selected',x===b);pane()};
 function seg(id,key){$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);st[key]=key==='spd'?+b.dataset.v:b.dataset.v;draw()}}seg('spd','spd');seg('trail','trail');
 function select(s){st.sel=s;selcard();if(['players','souls','damage','abilities','verdicts'].includes(st.tab))pane();draw()}
@@ -128,7 +136,27 @@ function selcard(){const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').styl
 const chipsHtml=()=>[0,1].map(t=>`<div class="chips" style="margin-bottom:6px">${P.filter(p=>p.team===t).map(p=>`<button class="chip" data-s="${p.slot}" style="--c:${C[t]}" aria-pressed="${p.slot===st.sel}"><img src="${icon(p)}" alt="">${pname(p)}</button>`).join('')}</div>`).join('');
 const bindChips=()=>document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>select(+b.dataset.s));
 // ---------- panes ----------
-function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,players,fights:()=>locked('Fights','Who started each fight, who won it and how much damage each side did'),souls,damage,abilities:()=>locked('Abilities','Every ability cast, how often, and the gaps between them'),verdicts})[k]();bindChips();
+function missingCard(title,need){
+ const have=Object.keys(HAVE);
+ const why=MF&&MF.doc
+  ?`This match's manifest came from the ${MF.source} and lists ${have.length} families: ${have.join(', ')||'none'}. ${need.join(' and ')} ${need.length>1?'are':'is'} not among them.`
+  :'Nothing answered on 127.0.0.1:47615, so this page has no replay data for this match. Start the helper and reopen the match.';
+ return `<section class="card"><h2>${title}</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">Not available for this match.</p><p class="muted" style="margin:0">${why}</p></section>`}
+function fightsPane(){
+ if(!HAS('fights')||!fights.length)return missingCard('Fights',NEED.fights);
+ const dmg=f=>f.dmg[0]||f.dmg[1]?`${fmtN(f.dmg[0])} / ${fmtN(f.dmg[1])}`:'—';
+ const who=f=>f.winner===null?'—':`<span style="color:${C[f.winner]}">${TN[f.winner]}</span>`;
+ return `<section class="card"><h2>Fights</h2><p class="muted">Deaths within 8 s of each other, with the damage each side dealt in that window. Kills from the deaths family, damage from heroDamage, positions from the metadata document.</p>
+ <table><thead><tr><th>Clock</th><th>Where</th><th>Kills</th><th>Damage Amber / Sapphire</th><th>Won by</th></tr></thead><tbody>${fights.map((f,i)=>`<tr class="click" data-f="${i}"><td class="num">${fmtT(f.start)}</td><td>${isFinite(f.cx)?region(f.cx,f.cy):'—'}</td><td class="num">${f.kills[0]} / ${f.kills[1]}</td><td class="num">${dmg(f)}</td><td>${who(f)}</td></tr>`).join('')}</tbody></table></section>`}
+function abilitiesPane(){
+ if(!HAS('abilities'))return missingCard('Abilities',NEED.abilities);
+ const rows=(fam.items||[]).slice().sort((a,b)=>a.t-b.t);
+ if(!rows.length)return missingCard('Abilities',NEED.abilities);
+ const counts={};rows.forEach(r=>{counts[r.slot]=(counts[r.slot]||0)+1});
+ return `<div class="row2">${[0,1].map(t=>`<section class="card"><h2 style="color:${C[t]}">${TN[t]} builds</h2>${P.filter(p=>p.team===t).map(p=>`<div class="muted" style="margin:0 0 6px"><b>${pname(p)}</b> · ${counts[p.slot]||0} purchases</div>`).join('')}</section>`).join('')}</div>
+ <section class="card"><h2>Every purchase and upgrade</h2><p class="muted">What each player bought or upgraded, and when.${HAVE.casts?'':' Cast counts are a different family and this manifest does not carry them.'}</p>
+ <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?esc(c.n):'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
+function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,players,fights:fightsPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;draw()});
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));live()}
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
