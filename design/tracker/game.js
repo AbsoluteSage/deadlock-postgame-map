@@ -282,7 +282,7 @@ function teamsPane(){const step=30,ts=[];for(let t=0;t<=DUR;t+=step)ts.push(t);i
  <section class="card"><h2>Troopers and camps killed <small>running total per team · solid troopers, dashed camp monsters</small></h2>${lines(farmSeries,{fmt:v=>fmtN(v),W:1040,h:260})}<p class="muted tm-src">Souls from troopers: <b style="color:${C[0]}">${fmtK(farmEndT(0,'ts'))}</b> Amber, <b style="color:${C[1]}">${fmtK(farmEndT(1,'ts'))}</b> Sapphire. From camps: <b style="color:${C[0]}">${fmtK(farmEndT(0,'cs'))}</b> Amber, <b style="color:${C[1]}">${fmtK(farmEndT(1,'cs'))}</b> Sapphire.</p></section>
  <section class="card"><h2>Hero damage by type <small>damage dealt to enemy heroes</small></h2>${dmg}</section>`}
 // ---------- VS: two players side by side ----------
-function vsPane(){const A=bySlot[st.sel];
+function playerVs(){const A=bySlot[st.sel];
  // default rival: the enemy who killed the selected player most, else the enemy in the same lane, else the first enemy
  if(!st.vs||st.vs===st.sel||!bySlot[st.vs]){const foes=P.filter(p=>p.team!==A.team),cnt=s=>M.deaths.filter(e=>e.victim===A.slot&&e.killer===s).length;st.vs=(foes.slice().sort((x,y)=>cnt(y.slot)-cnt(x.slot)||(y.lane===A.lane)-(x.lane===A.lane))[0]||P.find(p=>p!==A)).slot}
  const B=bySlot[st.vs],fA=A.final,fB=B.final,rA=Object.values(finalRow).find(r=>SLOTS[r.slot]===A)||{},rB=Object.values(finalRow).find(r=>SLOTS[r.slot]===B)||{};
@@ -306,6 +306,35 @@ function vsPane(){const A=bySlot[st.sel];
   <div class="vs-h2h"><div><b style="color:${C[A.team]}">${kAB}</b><span>times ${esc(pname(A))} killed ${esc(pname(B))}</span></div><div><b style="color:${C[B.team]}">${kBA}</b><span>times ${esc(pname(B))} killed ${esc(pname(A))}</span></div>
   <div><b style="color:${C[A.team]}">${fmtK(dAB)}</b><span>damage ${esc(pname(A))} did to ${esc(pname(B))}</span></div><div><b style="color:${C[B.team]}">${fmtK(dBA)}</b><span>damage ${esc(pname(B))} did to ${esc(pname(A))}</span></div></div>`}</section>
  <section class="card"><h2>Souls over the match</h2>${chart}</section></div>`}
+// Team vs team: Amber against Sapphire, summed over each side's players. Written for this page from the same board data the player view uses.
+function teamVs(){
+ const pl=tm=>P.filter(p=>p.team===tm),rowOf=p=>Object.values(finalRow).find(r=>SLOTS[r.slot]===p)||{};
+ const sum=(tm,k,fk)=>pl(tm).reduce((a,p)=>{const r=rowOf(p);return a+(r[k]!=null?r[k]:(p.final&&p.final[fk||k])||0)},0);
+ const rows=[['Kills',sum(0,'kills'),sum(1,'kills'),fmtN],['Deaths',sum(0,'deaths'),sum(1,'deaths'),fmtN,true],['Assists',sum(0,'assists'),sum(1,'assists'),fmtN],
+  ['Souls',sum(0,'net'),sum(1,'net'),fmtK],['Hero damage',sum(0,'hero_dmg'),sum(1,'hero_dmg'),fmtK],['Objective damage',pl(0).reduce((a,p)=>a+(rowOf(p).obj_dmg||0),0),pl(1).reduce((a,p)=>a+(rowOf(p).obj_dmg||0),0),fmtK],
+  ['Healing',sum(0,'hero_heal'),sum(1,'hero_heal'),fmtK],['Last hits',sum(0,'last_hits'),sum(1,'last_hits'),fmtN],
+  ['Time dead (all players)',pl(0).reduce((a,p)=>a+metrics[p.slot].deadS,0),pl(1).reduce((a,p)=>a+metrics[p.slot].deadS,0),fmtT,true]];
+ const bar=([l,a,b,f,low])=>{const tot=a+b||1,wa=low?b>=a:a>=b,wb=low?a>=b:b>=a;return `<div class="vs-row"><span class="num${wa&&a!==b?' win':''}" style="--c:${C[0]}">${f(a)}</span><div class="vs-mid"><small>${l}</small><div class="vs-bar"><i style="width:${a/tot*100}%;background:${C[0]}"></i><i style="width:${b/tot*100}%;background:${C[1]}"></i></div></div><span class="num${wb&&a!==b?' win':''}" style="--c:${C[1]}">${f(b)}</span></div>`};
+ const ts=[];for(let t=0;t<=DUR;t+=30)ts.push(t);if(ts[ts.length-1]!==DUR)ts.push(DUR);
+ const lead=lines([{c:C[0],label:TN[0],pts:ts.map(t=>[t,Math.max(0,teamNet(0,t)-teamNet(1,t))])},{c:C[1],label:TN[1],pts:ts.map(t=>[t,Math.max(0,teamNet(1,t)-teamNet(0,t))])}],{h:200,fmt:fmtK});
+ // damage each side did to the other, from the same damage matrix the Damage tab uses
+ const dmgTo=(a,b)=>pl(a).reduce((x,p)=>x+pl(b).reduce((y,q)=>y+((D.mat[p.slot]||{})[q.slot]||0),0),0);
+ // who stood out on each side
+ const star=(tm,k,lab,f)=>{const best=pl(tm).map(p=>({p,v:rowOf(p)[k]!=null?rowOf(p)[k]:(p.final&&p.final[k])||0})).sort((x,y)=>y.v-x.v)[0];return best?`<div class="tvs-star"><small>${lab}</small>${who(best.p)}<b>${f(best.v)}</b></div>`:''};
+ const col=tm=>`<div class="tvs-col"><h3 style="color:${C[tm]}">${TN[tm]}</h3>${star(tm,'kills','Most kills',fmtN)}${star(tm,'hero_dmg','Most hero damage',fmtK)}${star(tm,'net','Most souls',fmtK)}${star(tm,'hero_heal','Most healing',fmtK)}</div>`;
+ const kd=tm=>{const k=sum(tm,'kills'),d=sum(tm,'deaths'),a=sum(tm,'assists');return ((k+a)/Math.max(1,d)).toFixed(2)};
+ return `<section class="card"><h2>Team vs team <small>every player on each side added together</small></h2>
+ <div class="vs-head"><div style="--c:${C[0]}"><b class="tvs-name" style="color:${C[0]}">${TN[0]}</b></div><b>vs</b><div style="--c:${C[1]}"><b class="tvs-name" style="color:${C[1]}">${TN[1]}</b></div></div>
+ ${rows.map(bar).join('')}
+ <p class="muted vs-note">The bigger number is lit up, except for deaths and time dead, where less is better.</p></section>
+ <div class="row2"><section class="card"><h2>Fighting each other</h2><div class="vs-h2h">
+  <div><b style="color:${C[0]}">${fmtK(dmgTo(0,1))}</b><span>damage ${TN[0]} did to ${TN[1]}</span></div><div><b style="color:${C[1]}">${fmtK(dmgTo(1,0))}</b><span>damage ${TN[1]} did to ${TN[0]}</span></div>
+  <div><b style="color:${C[0]}">${kd(0)}</b><span>${TN[0]} kills + assists per death</span></div><div><b style="color:${C[1]}">${kd(1)}</b><span>${TN[1]} kills + assists per death</span></div></div></section>
+ <section class="card"><h2>Who was ahead in souls <small>the lead, in souls, over the match</small></h2>${lead}</section></div>
+ <div class="row2"><section class="card">${col(0)}</section><section class="card">${col(1)}</section></div>`}
+function vsPane(){st.vm=st.vm||'player';
+ const tog=`<div class="seg vs-mode"><button data-vm="player" aria-pressed="${st.vm==='player'}">Player vs player</button><button data-vm="team" aria-pressed="${st.vm==='team'}">Team vs team</button></div>`;
+ return tog+(st.vm==='team'?teamVs():playerVs())}
 // ---------- career: one player's rank and record, fetched only when this tab is opened ----------
 // Uses the provider's per-player endpoints (match history, rank) and its rank, season and patch lists.
 const CAR={},CARG={};
@@ -370,6 +399,7 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
  el.querySelectorAll('button[data-cm]').forEach(b=>b.onclick=()=>{st.cm=b.dataset.cm;pane()});
  el.querySelectorAll('button[data-cw]').forEach(b=>b.onclick=()=>{st.cw=b.dataset.cw;pane()});
+ el.querySelectorAll('button[data-vm]').forEach(b=>b.onclick=()=>{st.vm=b.dataset.vm;pane()});
  el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
  el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
  el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
