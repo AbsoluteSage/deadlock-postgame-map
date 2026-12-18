@@ -19,7 +19,7 @@ button{font:inherit;color:inherit;cursor:pointer}:focus-visible{outline:3px soli
 .mapbox>img{position:absolute;inset:0;width:100%;height:100%;filter:invert(1);opacity:.2}
 .mapbox canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .lbl{position:absolute;font:700 10.5px var(--ui);letter-spacing:.1em;color:var(--mute);background:#0008;border-radius:4px;padding:1px 6px}
-.tok{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:3px solid var(--c);background:#000 center/cover;box-shadow:0 0 0 2px #000a,0 0 12px var(--c);padding:0}
+.tok{--sz:1;position:absolute;width:calc(30px*var(--sz));height:calc(30px*var(--sz));margin:calc(-15px*var(--sz)) 0 0 calc(-15px*var(--sz));border-radius:50%;border:3px solid var(--c);background:#000 center/cover;box-shadow:0 0 0 2px #000a,0 0 12px var(--c);padding:0}
 .tok.dead{filter:grayscale(1) brightness(.5);box-shadow:none;border-color:#777}
 .tok.sel{outline:3px solid #fff;outline-offset:2px;z-index:5}
 .tok .n{position:absolute;left:50%;top:100%;transform:translateX(-50%);font:700 11px var(--ui);background:#000b;border-radius:4px;padding:0 4px;white-space:nowrap;margin-top:2px;display:none}
@@ -114,7 +114,7 @@ body.mapbig .rail{position:fixed;inset:0;z-index:50;margin:0;top:0;background:co
  display:grid;grid-template-columns:minmax(0,min(100%,calc(100vh - 270px)));justify-content:center;align-content:center;gap:10px;padding:12px}
 body.mapbig .selcard{display:none}
 body.mapbig .mapbox{border-color:var(--ac);box-shadow:0 20px 80px #000c}
-body.mapbig .tok{width:38px;height:38px;margin:-19px 0 0 -19px}
+body.mapbig .tok{width:calc(38px*var(--sz));height:calc(38px*var(--sz));margin:calc(-19px*var(--sz)) 0 0 calc(-19px*var(--sz))}
 body.mapbig .tok .n{font-size:12.5px}
 body.mapbig .lbl{font-size:12px}
 body.mapbig .grow{width:40px;height:40px;background:var(--p3)}
@@ -197,3 +197,9 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 /* The Idol's carrier: a gold ring and a star on the token itself, so it reads above the canvas. */
 .tok.idol{border-color:#ffd34d;box-shadow:0 0 0 2px #000a,0 0 16px #ffd34d,0 0 0 6px #ffd34d55}
 .tok.idol::after{content:"\2605";position:absolute;right:-9px;top:-11px;font:700 15px/1 var(--ui);color:#ffd34d;text-shadow:0 0 3px #000,0 0 6px #000}
+
+.tok[data-names=all] .n{display:block}.tok[data-names=none] .n{display:none!important}
+.mset{border:1px solid var(--line);border-radius:8px;background:var(--ink)}.mset summary{cursor:pointer;padding:7px 12px;font-weight:700;font-size:14px}
+.ms-body{display:flex;flex-direction:column;gap:6px;padding:4px 12px 12px}.ms-body h4{margin:8px 0 0;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.ms-body small{color:var(--mute);font-size:13px}
+.ms-sw{display:flex;flex-direction:column;gap:6px}.ms-sw>div{display:flex;flex-wrap:wrap;gap:6px}.ms-sw label{position:relative;display:block;width:34px;height:34px}.ms-sw img{width:100%;height:100%;border-radius:50%;pointer-events:none;border:2px solid #fff3}.ms-sw input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.ms-sw label::after{content:"";position:absolute;inset:-3px;border-radius:50%;border:3px solid var(--k,transparent);pointer-events:none}

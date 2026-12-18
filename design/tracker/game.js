@@ -104,7 +104,9 @@ async function load(){
 const $=id=>document.getElementById(id);let ctx;try{ctx=await load()}catch(e){fail(e);return}if(!ctx)return;const {M,D,CAT,H,fam,HAVE,MF,SLOTS}=ctx,DUR=M.duration,R=M.radius;
 const C=['#f5b042','#6aa5ff'],TN=['Amber','Sapphire'];
 const P=M.players,bySlot=Object.fromEntries(P.map(p=>[p.slot,p])),Q=new URLSearchParams(location.search);
-const st={t:0,play:false,spd:20,trail:'tail',tab:Q.get('tab')||'overview',sel:(bySlot[M.you]?M.you:P.some(p=>p.slot==+Q.get('me'))?+Q.get('me'):P[0].slot),fight:null};
+const st={t:0,play:false,spd:20,trail:'tail',tab:Q.get('tab')||'overview',sel:(bySlot[M.you]?M.you:P.some(p=>p.slot==+Q.get('me'))?+Q.get('me'):P[0].slot),fight:null,cfg:{ring:true,ringLen:25,ringSize:1,color:'team',pc:{},trailLen:45,trailAll:true,trailW:1,tokSize:1,names:'sel'}};
+const PAL=['#ff6b6b','#ffa94d','#ffe066','#69db7c','#38d9a9','#3bc9db','#4dabf7','#748ffc','#b197fc','#f783ac','#e599f7','#a9e34b'];
+const pcol=p=>st.cfg.color==='player'?(st.cfg.pc[p.slot]||PAL[P.indexOf(p)%PAL.length]):C[p.team];
 // ---------- helpers ----------
 const fmtN=n=>Math.round(n).toLocaleString('en'),fmtK=n=>Math.abs(n)>=10000?(n/1000).toFixed(1)+'k':fmtN(n);
 const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),pct=(a,b)=>b?Math.round(a/b*100):0;
@@ -135,7 +137,7 @@ const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.vict
  metrics[s]={deaths:mine.length,deadS,deadPct:pct(deadS,DUR),alone,aloneList,topCell,inF,fightPct:pct(inF,fights.length),firstStrikes,firstDeaths,acc,lost:sm.gold_death_loss||0}}
 // ---------- UI state ----------
 const mb=$('mb'),cv=$('cv'),cx=cv.getContext('2d'),toks={};
-for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',C[p.team]);b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
+for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',pcol(p));b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
 const NEED={board:['board'],fights:['deaths'],kills:['deaths'],abilities:['items']};
 const HAS=k=>(NEED[k]||[]).every(f=>!!HAVE[f]);
 const TABS=[['overview','Overview'],['board','Scoreboard'],['players','Players'],['fights','Fights'],['kills','Kills'],['objectives','Objectives'],['teams','Teams'],['vs','VS'],['career','Career'],['souls','Souls'],['damage','Damage'],['abilities','Abilities'],['verdicts','Verdicts']];
@@ -511,9 +513,9 @@ const seenBy=(p,t)=>!LD.seen||LD.seen.has(p.hero*100000+t);
 function fitCanvas(){const dpr=window.devicePixelRatio||1,w=Math.round(mb.clientWidth*dpr);if(w>0&&cv.width!==w){cv.width=w;cv.height=w}}
 function draw(){fitCanvas();const t=Math.min(DUR,Math.floor(st.t)),W=cv.width,k=W/900;const ir=st.layers.has('idol')?idolAt(t):null,ic=ir&&ir.state===1?byHero(ir.hero):null,idolSlot=ic?ic.slot:-1;cx.clearRect(0,0,W,W);drawLayers(t,W,k);
  for(const p of P){const s=p.slot,tk=toks[s],[sx0,sy0]=lerpPos(s,st.t);tk.style.left=mapX(sx0)+'%';tk.style.top=mapY(sy0)+'%';tk.classList.toggle('hid',st.layers.has('fog')&&!!LD.seen&&!seenBy(p,t));tk.classList.toggle('dead',dead(s,t));tk.classList.toggle('sel',s===st.sel);tk.classList.toggle('idol',idolSlot===s);
-  if(st.trail==='off')continue;if(st.trail==='full'&&s!==st.sel)continue;const from=st.trail==='full'?0:Math.max(0,t-45),step=st.trail==='full'?4:1;let prev=null;
-  for(let q=from;q<=t;q+=step){const X=(px(s,q)+R)/(2*R)*W,Y=(R-py(s,q))/(2*R)*W;if(prev&&!dead(s,q)&&Math.hypot(X-prev[0],Y-prev[1])<1500/(2*R)*W*Math.max(1,step)){const age=st.trail==='full'?1:(q-from)/(t-from+1);cx.strokeStyle=C[p.team];cx.globalAlpha=(s===st.sel?.95:.55)*(st.trail==='full'?.9:age);cx.lineWidth=(s===st.sel?5:3)*k;cx.lineCap='round';cx.beginPath();cx.moveTo(prev[0],prev[1]);cx.lineTo(X,Y);cx.stroke()}prev=[X,Y]}}
- cx.globalAlpha=1;for(const e of M.deaths){if(e.t>t||t-e.t>25)continue;const v=bySlot[e.victim];if(!v)continue;cx.strokeStyle=C[v.team];cx.lineWidth=4*k;cx.globalAlpha=1-(t-e.t)/25;cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,(24+(t-e.t))*k,0,7);cx.stroke()}cx.globalAlpha=1;
+  if(st.trail==='off')continue;if((st.trail==='full'||!st.cfg.trailAll)&&s!==st.sel)continue;const from=st.trail==='full'?0:Math.max(0,t-st.cfg.trailLen),step=st.trail==='full'?4:1;let prev=null;
+  for(let q=from;q<=t;q+=step){const X=(px(s,q)+R)/(2*R)*W,Y=(R-py(s,q))/(2*R)*W;if(prev&&!dead(s,q)&&Math.hypot(X-prev[0],Y-prev[1])<1500/(2*R)*W*Math.max(1,step)){const age=st.trail==='full'?1:(q-from)/(t-from+1);cx.strokeStyle=pcol(p);cx.globalAlpha=(s===st.sel?.95:.55)*(st.trail==='full'?.9:age);cx.lineWidth=(s===st.sel?5:3)*k*st.cfg.trailW;cx.lineCap='round';cx.beginPath();cx.moveTo(prev[0],prev[1]);cx.lineTo(X,Y);cx.stroke()}prev=[X,Y]}}
+ cx.globalAlpha=1;const RL=st.cfg.ringLen;if(st.cfg.ring)for(const e of M.deaths){if(e.t>t||(RL&&t-e.t>RL))continue;const v=bySlot[e.victim];if(!v)continue;const age=t-e.t,fade=RL?1-age/RL:1;cx.strokeStyle=pcol(v);cx.lineWidth=4*k;cx.globalAlpha=Math.max(.25,fade);cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,(24+Math.min(age,40))*k*st.cfg.ringSize,0,7);cx.stroke()}cx.globalAlpha=1;
  $('clock').innerHTML=fmtT(t)+' <small>/ '+fmtT(DUR)+'</small>';live();drawSc()}
 const sc=$('sc'),scc=$('scc'),sx=scc.getContext('2d'),lead=[];for(let t=0;t<=DUR;t+=10)lead.push(teamNet(0,t)-teamNet(1,t));
 function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(scc.width!==Math.round(r.width*dpr)){scc.width=Math.round(r.width*dpr);scc.height=Math.round(r.height*dpr)}const W=scc.width,Hh=scc.height,m=Hh/2;sx.clearRect(0,0,W,Hh);
@@ -532,6 +534,24 @@ function bigMap(on){document.body.classList.toggle('mapbig',on);$('grow').setAtt
 $('grow').onclick=()=>bigMap(!document.body.classList.contains('mapbig'));
 addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;if(e.key==='Escape'&&document.body.classList.contains('mapbig'))bigMap(false);else if((e.key==='m'||e.key==='M')&&!e.ctrlKey&&!e.metaKey)bigMap(!document.body.classList.contains('mapbig'));else if(e.key===' '&&document.body.classList.contains('mapbig')){e.preventDefault();$('play').click()}});
 $('play').onclick=()=>{if(st.t>=DUR-1)st.t=0;st.play=!st.play;$('play').textContent=st.play?'❚❚':'▶'};
+// ---------- map settings ----------
+const SO={ringLen:[['10 s',10],['25 s',25],['60 s',60],['Always',0]],trailLen:[['15 s',15],['45 s',45],['90 s',90]],ringSize:[['Small',.7],['Normal',1],['Big',1.5]],trailW:[['Thin',.6],['Normal',1],['Thick',1.6]],tokSize:[['Small',.75],['Normal',1],['Big',1.35]]};
+function applyCfg(){const c=st.cfg;for(const p of P){const tk=toks[p.slot];tk.style.setProperty('--c',pcol(p));tk.style.setProperty('--sz',c.tokSize);tk.dataset.names=c.names}}
+function setUI(){const c=st.cfg,seg=(key,rows)=>`<div class="seg full" data-k="${key}">${rows.map(([l,v])=>`<button data-v="${v}" aria-pressed="${c[key]===v}">${l}</button>`).join('')}</div>`,
+ sw=`<div class="ms-sw">${[0,1].map(t=>`<div>${P.filter(p=>p.team===t).map(p=>`<label title="${esc(pname(p))}" style="--k:${pcol(p)}"><input type="color" data-s="${p.slot}" value="${pcol(p)}"><img src="${icon(p)}" alt=""></label>`).join('')}</div>`).join('')}</div>`;
+ $('mset').innerHTML=`<summary>Map settings</summary><div class="ms-body">
+ <h4>Death rings</h4><div class="seg full" data-k="ring"><button data-v="1" aria-pressed="${c.ring}">On</button><button data-v="0" aria-pressed="${!c.ring}">Off</button></div>
+ ${c.ring?`<small>How long a ring stays</small>${seg('ringLen',SO.ringLen)}<small>Ring size</small>${seg('ringSize',SO.ringSize)}`:''}
+ <h4>Colours</h4><div class="seg full" data-k="color"><button data-v="team" aria-pressed="${c.color==='team'}">By team</button><button data-v="player" aria-pressed="${c.color==='player'}">Each player</button></div>
+ ${c.color==='player'?`<small>Tap a face to pick that player's colour</small>${sw}<button class="chip" id="msreset">Reset colours</button>`:''}
+ <h4>Trails</h4><small>Style is in the row above. Tails only:</small>${seg('trailLen',SO.trailLen)}<small>Line width</small>${seg('trailW',SO.trailW)}
+ <div class="seg full" data-k="trailAll"><button data-v="1" aria-pressed="${c.trailAll}">All players</button><button data-v="0" aria-pressed="${!c.trailAll}">Picked player only</button></div>
+ <h4>Markers</h4><small>Size</small>${seg('tokSize',SO.tokSize)}<small>Names</small><div class="seg full" data-k="names">${[['Picked','sel'],['Everyone','all'],['None','none']].map(([l,v])=>`<button data-v="${v}" aria-pressed="${c.names===v}">${l}</button>`).join('')}</div>
+ </div>`}
+$('mset').onclick=e=>{const b=e.target.closest('.seg button'),c=st.cfg;if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;c[k]=['ring','trailAll'].includes(k)?v==='1':['color','names'].includes(k)?v:+v;applyCfg();setUI();draw();return}
+ if(e.target.id==='msreset'){c.pc={};applyCfg();setUI();draw()}};
+$('mset').oninput=e=>{const i=e.target.closest('input[type=color]');if(!i)return;st.cfg.pc[+i.dataset.s]=i.value;applyCfg();draw()};
+setUI();applyCfg();
 if(Q.get('t'))st.t=+Q.get('t')*60;if(Q.get('trail'))st.trail=Q.get('trail');for(const b of $('trail').children)b.setAttribute('aria-pressed',b.dataset.v===st.trail);
 const win=M.result.find(r=>r.win==1);$('mi').textContent=`Match ${M.mid} · ${fmtT(DUR)} · ${win?TN[win.team]+' won':''} ${M.result.map(r=>r.score).join(' – ')}${MF&&MF.source?' · replay data from '+({companion:'your companion',box:'the shared box',archive:'the public archive'}[MF.source]||MF.source):''}`;
 addEventListener('resize',draw);selcard();pane();document.title='2DPS:MATCH '+M.mid;$('map').src=ctx.mapUrl;$('close').onclick=()=>{document.title='2DPS:CLOSE'};layerUI();if(Q.get('map')==='big')bigMap(true);setTimeout(loadLayers,50);requestAnimationFrame(t=>{last=t;draw();requestAnimationFrame(loop)});
