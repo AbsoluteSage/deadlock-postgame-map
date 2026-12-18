@@ -11,6 +11,7 @@ Drop this folder into `deadlock-postgame-map` as `design/tracker/`. Served at
 - No local files, no build step, no storage. CSP is in `index.html` (connect-src lists the box, loopback and the API).
 - Bump `?v=` on `game.css`, `game.js` and the document URL for every change (Pages caches 600 s).
 - Map settings (collapsible panel under the map): death rings, colours per team or per player, trail length/width, marker size and names. Session only, not stored.
+- Scoreboard has Overview, Souls by source and Damage by source views; the Players tab has a souls and damage split card. Math lives in `sources.js` (test: `node tests/sources.test.js [metadata.json]`).
 - Tabs: Overview, Players, Souls, Damage, Verdicts work from the metadata document alone. Fights and Abilities are locked
   until the page reads the replay layers (not built).
 - Damage: the matrix lists each hit twice (generic Bullet/Melee/Ability and the specific source); the page uses the
