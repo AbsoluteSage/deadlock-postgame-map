@@ -52,7 +52,7 @@ async function load(){
   var p=await Promise.all([getMeta(id),replaySource(id),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
   var info=p[0].match_info||p[0],MF=p[1],heroes=p[2],items=p[3],map=p[4];
   var H={};heroes.forEach(function(h){H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image}});
-  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
+  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img,s:i.item_slot_type};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
   var names={};try{var ids=info.players.map(function(x){return x.account_id}).join(',');(await jget(API+'/players/steam?account_ids='+ids)).forEach(function(x){names[x.account_id]=x.personaname})}catch(e){}
   var DUR=info.duration_s,M={mid:id,duration:DUR,radius:10752,players:[],pos:{},alive:{},net:{},deaths:[],items:[],result:[]},D={players:{},dmgSrc:{},mat:{},heroDamage:0,hits:[],casts:[]};
   var team={};info.players.forEach(function(pl){team[pl.player_slot]=pl.team});
@@ -125,6 +125,9 @@ const who=p=>`<span class="who" style="--c:${C[p.team]}"><img src="${icon(p)}" a
 const stats=s=>{const a=D.players[s]&&D.players[s].stats;return a&&a.length?a[a.length-1]:null};
 const lastSamples=s=>(D.players[s]&&D.players[s].stats)||[];
 const catName=id=>(CAT[id]&&CAT[id].n)||'Unknown source',catImg=id=>CAT[id]&&CAT[id].f?`<img src="${CAT[id].f}" alt="">`:'';
+// Item colours by slot type (weapon, vitality, spirit). Values from the deadlock.wiki colour table, which says they are wiki-standardised.
+const SLOTCOL={weapon:'#d5903f',vitality:'#74b01c',spirit:'#c288f0'};
+const itemCol=id=>(CAT[id]&&SLOTCOL[CAT[id].s])||'var(--tx)';
 // ---------- derived: fights ----------
 const fights=PSQ.fightsFrom(fam.deaths&&fam.deaths.length?PSQ.deathsOf(fam.deaths):M.deaths,fam.heroDamage||[],SLOTS,px,py);
 
@@ -460,7 +463,7 @@ function abilitiesPane(){
  const counts={};rows.forEach(r=>{counts[r.slot]=(counts[r.slot]||0)+1});
  return `<div class="row2">${[0,1].map(t=>`<section class="card"><h2 style="color:${C[t]}">${TN[t]} builds</h2>${P.filter(p=>p.team===t).map(p=>`<div class="muted" style="margin:0 0 6px"><b>${pname(p)}</b> · ${counts[p.slot]||0} purchases</div>`).join('')}</section>`).join('')}</div>
  <section class="card"><h2>Every purchase and upgrade</h2><p class="muted">What each player bought or upgraded, and when.${HAVE.casts?'':' Cast counts are a different family and this manifest does not carry them.'}</p>
- <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?esc(c.n):'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
+ <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?`<span style="color:${itemCol(r.item)}">${esc(c.n)}</span>`:'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
 function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
  el.querySelectorAll('button[data-bv]').forEach(b=>b.onclick=()=>{st.bv=b.dataset.bv;pane()});
@@ -495,7 +498,7 @@ function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s]
  <div><h3 class="sx-h">Damage to enemy heroes <small>${fmtN(dmgOf(s).heroes)}</small></h3>${stackBar(DGROUPS,dmgOf(s),dmgOf(s).heroes||1)}<div class="sx-list">${DGROUPS.map(([k,l,c])=>dmgOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(dmgOf(s)[k])}</b><em>${pct(dmgOf(s)[k],dmgOf(s).heroes)}%</em></span>`:'').join('')}<span class="muted">Also: ${fmtK(dmgOf(s).troopers)} to troopers, ${fmtK(dmgOf(s).camps)} to camps, ${fmtK(dmgOf(s).boss)} to bosses and towers</span></div></div></div></section>
  <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=4>No deaths</td></tr>'}</tbody></table></section>
  <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
- <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
+ <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" style="--ic:${itemCol(i[1])}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
 const SRC={1:'Hero kills',2:'Lane creeps',3:'Neutral camps',4:'Bosses',5:'Treasure',6:'Assists',7:'Denies'};const srcName=k=>SRC[k]||('Other source '+k);
 const SRCC=['#f5b042','#69e0a2','#6aa5ff','#c58aff','#ffd166','#7fd4ff','#ff9ec4','#9ad1a5','#b0a4d9','#e0a060'];
 function souls(){const s=st.sel,p=bySlot[s],gs=(D.players[s]&&D.players[s].gold_sources||[]).filter(g=>g.gold>0).sort((a,b)=>b.gold-a.gold),tot=gs.reduce((a,g)=>a+g.gold,0)||1,sm=stats(s)||{};
