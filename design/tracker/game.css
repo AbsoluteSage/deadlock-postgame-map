@@ -197,3 +197,9 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 /* The Idol's carrier: a gold ring and a star on the token itself, so it reads above the canvas. */
 .tok.idol{border-color:#ffd34d;box-shadow:0 0 0 2px #000a,0 0 16px #ffd34d,0 0 0 6px #ffd34d55}
 .tok.idol::after{content:"\2605";position:absolute;right:-9px;top:-11px;font:700 15px/1 var(--ui);color:#ffd34d;text-shadow:0 0 3px #000,0 0 6px #000}
+
+.vs-mode{margin:0 0 12px}
+.tvs-name{font:800 22px var(--disp)}
+.tvs-col h3{margin:0 0 8px;font:800 18px var(--disp)}
+.tvs-star{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--p2);border-radius:10px;padding:8px 12px;margin-bottom:8px}
+.tvs-star small{grid-column:1/-1;color:var(--mute);font-size:12.5px}.tvs-star b{font:800 18px var(--disp)}
