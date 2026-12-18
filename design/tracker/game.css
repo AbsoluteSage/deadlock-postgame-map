@@ -226,3 +226,6 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .tvs-col h3{margin:0 0 8px;font:800 18px var(--disp)}
 .tvs-star{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--p2);border-radius:10px;padding:8px 12px;margin-bottom:8px}
 .tvs-star small{grid-column:1/-1;color:var(--mute);font-size:12.5px}.tvs-star b{font:800 18px var(--disp)}
+
+/* match summary */
+.sum-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}.sumcard .insight ul,.sum-l{margin:6px 0 0;padding-left:18px}.sumcard li{margin:4px 0;line-height:1.35}.sum-l{list-style:none;padding:0}.sum-l li{background:var(--p2);border-radius:8px;padding:8px 12px}.sum-l li.click{cursor:pointer}.sum-l li.click:hover{outline:1px solid var(--ac)}.sum-h{margin:14px 0 6px;font-size:15px}.sum-n{margin:10px 0 0;font-size:13px}.sumcard b.up{color:var(--win)}.sumcard b.dn{color:var(--loss)}

@@ -67,7 +67,7 @@ async function load(){
     for(var t=0;t<=DUR;t++){var live=true;if(path){var i=Math.min(t,path.x_pos.length-1);live=path.health[i]>0;if(live){lx=path.x_min+path.x_pos[i]/xr*(path.x_max-path.x_min);ly=path.y_min+path.y_pos[i]/yr*(path.y_max-path.y_min)}}pos[t*2]=Math.round(lx);pos[t*2+1]=Math.round(ly);al[t]=live?'1':'0'}
     M.pos[s]=pos;M.alive[s]=al.join('');
     // net worth every 10 s, interpolated between the stat samples
-    var nets=[],k=0;for(var t2=0;t2<=DUR;t2+=10){while(k<st.length-1&&st[k+1].time_stamp_s<=t2)k++;var a=st[k],b=st[k+1],v;if(!a)v=0;else if(!b||t2<=a.time_stamp_s)v=a.net_worth;else v=a.net_worth+(b.net_worth-a.net_worth)*(t2-a.time_stamp_s)/(b.time_stamp_s-a.time_stamp_s);nets.push(Math.round(v))}M.net[s]=nets;
+    M.net[s]=SRCX.netSeries(st,DUR,10);
     // deaths
     var dl=[];(pl.death_details||[]).forEach(function(d){M.deaths.push({t:d.game_time_s,victim:s,killer:d.killer_player_slot&&d.killer_player_slot!==s?d.killer_player_slot:0,assists:[],headshot:false});dl.push([d.game_time_s,d.killer_player_slot||0,d.death_duration_s,d.death_pos&&d.death_pos.x,d.death_pos&&d.death_pos.y])});
     D.players[s]={stats:st,gold_sources:(last.gold_sources||[]).map(function(g){return{s:g.source,gold:g.gold||0}}),accolades:pl.accolades||[],mvp:pl.mvp_rank,items:(pl.items||[]).map(function(i){return[i.game_time_s,i.item_id,i.upgrade_id,i.sold_time_s]}),deaths:dl,lane:pl.assigned_lane};
@@ -134,12 +134,42 @@ const itemCol=id=>(CAT[id]&&SLOTCOL[CAT[id].s])||'var(--tx)';
 const fights=PSQ.fightsFrom(fam.deaths&&fam.deaths.length?PSQ.deathsOf(fam.deaths):M.deaths,fam.heroDamage||[],SLOTS,px,py);
 
 // ---------- derived: per-player metrics ----------
+// "Alone" = no living teammate within this many map units when they died. If every teammate was already dead it is a wipe, not being alone.
+const ALONE=4500;
 const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.victim===s);let deadS=0;for(let t=0;t<=DUR;t++)if(dead(s,t))deadS++;
- let alone=0,aloneList=[];for(const e of mine){const mates=P.filter(q=>q.team===p.team&&q.slot!==s&&!dead(q.slot,e.t-1));const dist=mates.length?Math.min(...mates.map(q=>Math.hypot(px(q.slot,e.t)-px(s,e.t),py(q.slot,e.t)-py(s,e.t)))):99999;if(dist>4500){alone++;aloneList.push({t:e.t,dist})}}
+ let alone=0,wiped=0,aloneList=[];for(const e of mine){const mates=P.filter(q=>q.team===p.team&&q.slot!==s&&!dead(q.slot,e.t-1));if(!mates.length){wiped++;continue}const dist=Math.min(...mates.map(q=>Math.hypot(px(q.slot,e.t)-px(s,e.t),py(q.slot,e.t)-py(s,e.t))));if(dist>ALONE){alone++;aloneList.push({t:e.t,dist})}}
  const cells={};for(const e of mine){const k=Math.round(px(s,e.t)/3000)+','+Math.round(py(s,e.t)/3000);cells[k]=(cells[k]||0)+1}const topCell=Object.values(cells).sort((a,b)=>b-a)[0]||0;
  const inF=fights.filter(f=>f.part.has(s)).length,firstStrikes=fights.filter(f=>f.first===s).length,firstDeaths=fights.filter(f=>{const d=M.deaths.find(e=>e.t>=f.start-2&&e.t<=f.end+3&&bySlot[e.victim]&&bySlot[e.victim].team===p.team);return d&&d.victim===s}).length;
  const sm=stats(s)||{},acc=sm.shots_hit!=null?pct(sm.shots_hit,sm.shots_hit+sm.shots_missed):null;
- metrics[s]={deaths:mine.length,deadS,deadPct:pct(deadS,DUR),alone,aloneList,topCell,inF,fightPct:pct(inF,fights.length),firstStrikes,firstDeaths,acc,lost:sm.gold_death_loss||0}}
+ metrics[s]={deaths:mine.length,deadS,deadPct:pct(deadS,DUR),alone,wiped,aloneList,topCell,inF,fightPct:pct(inF,fights.length),firstStrikes,firstDeaths,acc,lost:sm.gold_death_loss||0}}
+// ---------- derived: match summary, turning points, death read ----------
+const kn=n=>n+(n===1?' kill':' kills'),leadOf=(tm,t)=>teamNet(tm,t)-teamNet(1-tm,t),sgn=n=>(n>=0?'+':'-')+fmtK(Math.abs(n));
+// Living players within ALONE units of player s at time t: [teammates, enemies].
+const near=(s,t)=>{const me=bySlot[s];let a=0,b=0;for(const q of P){if(q.slot===s||dead(q.slot,t-1))continue;if(Math.hypot(px(q.slot,t)-px(s,t),py(q.slot,t)-py(s,t))>ALONE)continue;q.team===me.team?a++:b++}return[a,b]};
+// One plain-words reading of a death, from positions only (it says what was around, not why it happened).
+function deathRead(s,t){const me=bySlot[s],alive=P.filter(q=>q.team===me.team&&q.slot!==s&&!dead(q.slot,t-1)).length;if(!alive)return 'Rest of the team was already down';
+ const [a,b]=near(s,t);if(!a)return b?`Alone, ${b} enem${b===1?'y':'ies'} close`:'Alone, no teammate close';if(b>a+1)return `Outnumbered ${a+1} to ${b}`;return `With the team, ${a+1} to ${b}`}
+function summaryOf(s){const p=bySlot[s],m=metrics[s],tm=p.team,mates=P.filter(q=>q.team===tm),good=[],better=[],f=p.final;
+ const rank=k=>1+mates.filter(q=>q.slot!==s&&(q.final[k]||0)>(f[k]||0)).length;
+ const T=Math.min(1200,DUR),lead=leadOf(tm,T),accs=P.map(q=>metrics[q.slot].acc).filter(v=>v!=null),lobby=accs.length?accs.reduce((a,b)=>a+b,0)/accs.length:null;
+ if(rank('hero_dmg')===1&&f.hero_dmg>0)good.push(['Most damage to heroes on the team',`${fmtK(f.hero_dmg)}.`]);
+ if(rank('net')===1)good.push(['Most souls on the team',`${fmtN(f.net)} at the end.`]);
+ if(mates.length>1&&m.deaths<Math.max(...mates.map(q=>metrics[q.slot].deaths))&&mates.every(q=>q.slot===s||m.deaths<=metrics[q.slot].deaths))good.push(['Fewest deaths on the team',`${m.deaths}.`]);
+ if(m.acc!=null&&lobby!=null&&m.acc>=lobby+3)good.push(['Aim above the lobby',`${m.acc}% of shots hit against ${Math.round(lobby)}% for everyone.`]);
+ if(fights.length>=3&&m.firstStrikes>=2)good.push(['Started fights',`${m.firstStrikes} of ${fights.length}.`]);
+ if(lead>=3000)good.push([`Team ahead at ${fmtT(T)}`,`${sgn(lead)} souls.`]);
+ if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))better.push(['Deaths away from the group',`${m.alone} of ${m.deaths} came with no living teammate within ${fmtN(ALONE)} units.`]);
+ if(m.deadPct>=20)better.push(['Time spent dead',`${m.deadPct}% of the match (${fmtT(m.deadS)}).`]);
+ if(fights.length>=3&&m.firstDeaths>=2)better.push(['First of the team to go down',`in ${m.firstDeaths} of ${fights.length} fights.`]);
+ if(m.topCell>=3)better.push(['Same spot, again',`${m.topCell} deaths in one area of the map.`]);
+ if(m.lost>=3000&&rank('net')>1)better.push(['Souls lost to dying',`${fmtK(m.lost)}.`]);
+ if(lead<=-3000)better.push([`Team behind at ${fmtT(T)}`,`${sgn(lead)} souls.`]);
+ if(fights.length>=4&&m.fightPct<40)better.push(['Few fights joined',`${m.inF} of ${fights.length}.`]);
+ // turning points: souls are only sampled every 3 minutes, so the lead is compared across the 3-minute stretch the fight sits in
+ const swings=fights.map((x,i)=>({x,i,b:Math.floor(x.start/180),sw:leadOf(tm,Math.min(DUR,(Math.floor(x.start/180)+1)*180))-leadOf(tm,Math.floor(x.start/180)*180)})).filter(o=>Math.abs(o.sw)>=1000).sort((a,b)=>Math.abs(b.sw)-Math.abs(a.sw)).reduce((acc,o)=>acc.length<2&&acc.every(q=>q.b!==o.b)?[...acc,o]:acc,[]).sort((a,b)=>a.x.start-b.x.start);
+ const mine=fights.filter(x=>x.part.has(s)).map(x=>({x,d:x.kills[tm]-x.kills[1-tm]})).sort((a,b)=>b.d-a.d)[0];
+ const dd=(D.players[s]&&D.players[s].deaths||[]).slice().sort((a,b)=>(b[2]||0)-(a[2]||0))[0];
+ return{p,m,good:good.slice(0,2),better:better.slice(0,2),swings,best:mine&&mine.d>=2?mine:null,costly:dd&&dd[2]>0?dd:null,tm}}
 // ---------- UI state ----------
 const mb=$('mb'),cv=$('cv'),cx=cv.getContext('2d'),toks={};
 for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',pcol(p));b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
@@ -149,7 +179,7 @@ const TABS=[['overview','Overview'],['board','Scoreboard'],['players','Players']
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-selected="${k===st.tab}" aria-disabled="${HAS(k)?'false':'true'}" style="${HAS(k)?'':'opacity:.45'}" title="${HAS(k)?'':'needs '+NEED[k].join(' + ')}">${l}</button>`).join('');
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.tab=b.dataset.k;for(const x of $('tabs').children)x.setAttribute('aria-selected',x===b);pane()};
 function seg(id,key){$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);st[key]=key==='spd'?+b.dataset.v:b.dataset.v;draw()}}seg('spd','spd');seg('trail','trail');
-function select(s){st.sel=s;selcard();if(['career','vs','board','players','kills','souls','damage','abilities','verdicts'].includes(st.tab))pane();draw()}
+function select(s){st.sel=s;selcard();if(['overview','career','vs','board','players','kills','souls','damage','abilities','verdicts'].includes(st.tab))pane();draw()}
 function selcard(){const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').style.setProperty('--c',C[p.team]);$('selcard').innerHTML=`<img src="${icon(p)}" alt=""><div><b>${pname(p)}</b><small>${hname(p)} · ${TN[p.team]}${D.players[p.slot]&&D.players[p.slot].mvp?' · MVP rank '+D.players[p.slot].mvp:''}</small></div>`}
 const chipsHtml=()=>[0,1].map(t=>`<div class="chips" style="margin-bottom:6px">${P.filter(p=>p.team===t).map(p=>`<button class="chip" data-s="${p.slot}" style="--c:${C[t]}" aria-pressed="${p.slot===st.sel}"><img src="${icon(p)}" alt="">${pname(p)}</button>`).join('')}</div>`).join('');
 const bindChips=()=>document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>select(+b.dataset.s));
@@ -504,11 +534,23 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
  const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
+function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find(r=>r.win==1),won=win&&win.team===tm;
+ const li=a=>a.map(([h,t])=>`<li><b>${h}.</b> ${t}</li>`).join('')||'<li class="muted">Nothing stands out in this category.</li>';
+ const sw=S.swings.map(o=>`<li class="click" data-ot="${o.x.start}"><b>${fmtT(o.x.start)}</b> ${isFinite(o.x.cx)?region(o.x.cx,o.x.cy):''}: ${kn(o.x.kills[tm])} for ${TN[tm]}, ${o.x.kills[1-tm]} against. Souls lead moved <b class="${o.sw>=0?'up':'dn'}">${sgn(o.sw)}</b> over that 3-minute stretch.</li>`).join('')||'<li class="muted">No fight sits in a 3-minute stretch where the souls lead moved by 1k or more.</li>';
+ const hi=[];if(S.best)hi.push(`<li class="click" data-ot="${S.best.x.start}"><b>Best fight.</b> ${fmtT(S.best.x.start)}: ${kn(S.best.x.kills[tm])} to ${S.best.x.kills[1-tm]} with ${pname(p)} in it.</li>`);
+ if(S.costly)hi.push(`<li class="click" data-ot="${S.costly[0]}"><b>Longest wait to respawn.</b> ${fmtT(S.costly[0])}: dead for ${S.costly[2]} s (${deathRead(p.slot,S.costly[0]).toLowerCase()}).</li>`);
+ const focus=S.better[0]?`Start with: ${S.better[0][0].toLowerCase()}. ${S.better[0][1]}`:'No clear weak spot in this match. Keep doing what you were doing.';
+ return `<section class="card sumcard" style="--c:${C[tm]}"><h2>Match summary <small>${esc(pname(p))} · ${hname(p)}, ${TN[tm]}${won?' won':win?' lost':''} ${M.result.map(r=>r.score).join(' to ')} · pick a player on the map to change this</small></h2>
+ <div class="sum-cols"><div class="insight good"><b>What went well</b><ul>${li(S.good)}</ul></div><div class="insight"><b>What could improve</b><ul>${li(S.better)}</ul></div></div>
+ <div class="insight"><b>One thing to focus on</b> ${focus}</div>
+ <h3 class="sum-h">Turning points <small>click one to jump the map</small></h3><ul class="sum-l">${sw}</ul>
+ ${hi.length?`<h3 class="sum-h">Highlights</h3><ul class="sum-l">${hi.join('')}</ul>`:''}
+ <p class="muted sum-n">Built from match totals and positions. It describes what was around, not why it happened.</p></section>`}
 function overview(){const win=M.result.find(r=>r.win==1);
  // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
  const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
  const f0=[0,1].map(t=>fights.filter(f=>f.winner===t).length);
- return `<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
+ return summaryCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
  <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${pk}</b><span>player kills</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div>${other?`<div class="tile"><b>${M.deaths.length}</b><span>deaths in total, ${other} of them to creeps, bosses or themselves</span></div>`:''}</div></section>
  <section class="card"><h2>Kill feed up to the clock</h2><div class="feed" id="feed"></div></section>`}
 function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s],f=p.final,dp=D.players[s]||{};const lead=teamNet(p.team,1200)-teamNet(1-p.team,1200);
@@ -523,7 +565,7 @@ function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s]
  ${tile(sm.headshot_kills!=null?sm.headshot_kills:'-','kills by headshot')}${tile(fmtT(mt.deadS),'time spent dead ('+mt.deadPct+'% of the match)',mt.deadPct>20?'bad':'')}${tile((lead>=0?'+':'-')+fmtK(Math.abs(lead)),'team souls '+(lead>=0?'ahead':'behind')+' at 20:00',lead>=0?'good':'bad')}</div></section>
  <section class="card"><h2>Souls and damage by source <small>${pname(p)}</small></h2><div class="row2"><div><h3 class="sx-h">Where the souls came from <small>${fmtN(soulsOf(s).total)}</small></h3>${stackBar(SGROUPS,soulsOf(s),soulsOf(s).total||1)}<div class="sx-list">${SGROUPS.map(([k,l,c])=>soulsOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(soulsOf(s)[k])}</b><em>${pct(soulsOf(s)[k],soulsOf(s).total)}%</em></span>`:'').join('')}</div></div>
  <div><h3 class="sx-h">Damage to enemy heroes <small>${fmtN(dmgOf(s).heroes)}</small></h3>${stackBar(DGROUPS,dmgOf(s),dmgOf(s).heroes||1)}<div class="sx-list">${DGROUPS.map(([k,l,c])=>dmgOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(dmgOf(s)[k])}</b><em>${pct(dmgOf(s)[k],dmgOf(s).heroes)}%</em></span>`:'').join('')}<span class="muted">Also: ${fmtK(dmgOf(s).troopers)} to troopers, ${fmtK(dmgOf(s).camps)} to camps, ${fmtK(dmgOf(s).boss)} to bosses and towers</span></div></div></div></section>
- <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=4>No deaths</td></tr>'}</tbody></table></section>
+ <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Around them</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr class="click" data-kt="${e.t}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="l muted">${deathRead(s,e.t)}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=5>No deaths</td></tr>'}</tbody></table></section>
  <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
  <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" style="--ic:${itemCol(i[1])}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
 const SRC={1:'Hero kills',2:'Lane creeps',3:'Neutral camps',4:'Bosses',5:'Treasure',6:'Assists',7:'Denies'};const srcName=k=>SRC[k]||('Other source '+k);
@@ -533,6 +575,7 @@ function souls(){const s=st.sel,p=bySlot[s],gs=(D.players[s]&&D.players[s].gold_
  const mx=Math.max(...all.map(a=>a.net),1);
  return `<section class="card"><h2>Pick a player</h2>${chipsHtml()}</section>
  <div class="row2"><section class="card"><h2>${pname(p)}: where the souls came from <small>${fmtN(tot)} souls counted</small></h2>${gs.map((g,i)=>`<div style="display:grid;grid-template-columns:150px 1fr 70px 44px;gap:8px;align-items:center;margin:5px 0"><span>${srcName(g.s)}</span><div class="bar"><i style="width:${pct(g.gold,gs[0].gold)}%;background:${SRCC[i%SRCC.length]}"></i></div><span class="num" style="text-align:right">${fmtN(g.gold)}</span><span class="num muted" style="text-align:right">${pct(g.gold,tot)}%</span></div>`).join('')}
+ <p class="muted" style="margin:8px 0 0">Net worth at the end is ${fmtN(p.final.net)}. ${fmtN(tot)} (${pct(tot,p.final.net)}%) of it is traced to a named source; the rest comes from source ids the game data does not name, so it is not split here.</p>
  <div class="insight bad"><b>Lost to dying:</b> ${fmtN(sm.gold_death_loss||0)} souls (${pct(sm.gold_death_loss||0,tot)}% of what they earned).</div></section>
  <section class="card"><h2>Everyone: farm and fights</h2><table><thead><tr><th>Player</th><th>Lane creeps</th><th>Neutrals</th><th>Hero kills</th><th>Lost to deaths</th></tr></thead><tbody>${all.map(a=>`<tr class="click ${a.q.slot===s?'me':''}" data-s="${a.q.slot}"><td>${who(a.q)}</td><td class="num">${fmtK(a.lane)}</td><td class="num">${fmtK(a.neu)}</td><td class="num">${fmtK(a.hero)}</td><td class="num neg">-${fmtK(a.lost)}</td></tr>`).join('')}</tbody></table></section></div>
  <section class="card"><h2>Souls at the end <small>net worth</small></h2>${all.slice().sort((a,b)=>b.net-a.net).map(a=>`<div style="display:grid;grid-template-columns:170px 1fr 70px;gap:8px;align-items:center;margin:4px 0"><span>${who(a.q)}</span><div class="bar"><i style="width:${pct(a.net,mx)}%;background:${C[a.q.team]}"></i></div><span class="num" style="text-align:right">${fmtN(a.net)}</span></div>`).join('')}</section>`}
@@ -552,7 +595,7 @@ function damage(){const s=st.sel,p=bySlot[s],list=(D.dmgSrc[s]||[]).slice().sort
  <p class="muted" style="margin:10px 0 0;font-size:13px">The game records this grid every 3 minutes, so it shows totals and sources but not single fights.</p></section>`}
 function locked(t,d){return `<section class="card"><h2>${t}</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">${d}.</p><p class="muted" style="margin:0">This view needs the replay file, which the game's match data does not include. It shows up on the replay version of the page when a replay is available for this match.</p></section>`}
 function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out=[];
-  if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))out.push(`<li>Died <b>alone ${m.alone} times</b> out of ${m.deaths}, with no teammate within ${fmtN(4500)} units. <span>Stay closer to the group.</span></li>`);else if(m.deaths>0)out.push(`<li>${m.alone} of ${m.deaths} deaths came alone. <span>The rest were with the team nearby.</span></li>`);
+  if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))out.push(`<li>Died <b>alone ${m.alone} times</b> out of ${m.deaths}, with no living teammate within ${fmtN(ALONE)} units. <span>Worth staying closer to the group.</span></li>`);else if(m.deaths>0)out.push(`<li>${m.alone} of ${m.deaths} deaths came alone.${m.wiped?` ${m.wiped} came after the rest of the team was already down.`:''}</li>`);
   if(m.deadPct>=20)out.push(`<li>Spent <b>${m.deadPct}% of the match dead</b> (${fmtT(m.deadS)}). <span>That is a fifth of the game watching the death screen.</span></li>`);else out.push(`<li>Spent ${m.deadPct}% of the match dead (${fmtT(m.deadS)}).</li>`);
   if(m.topCell>=3)out.push(`<li>Died <b>${m.topCell} times in the same area</b> of the map.</li>`);
   if(fights.length)out.push(`<li>Joined <b>${m.inF} of ${fights.length} fights</b> (${m.fightPct}%), started ${m.firstStrikes}, was the first of their team to go down ${m.firstDeaths} ${m.firstDeaths===1?"time":"times"}.</li>`);
@@ -560,7 +603,7 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
   if(m.lost)out.push(`<li>Lost <b>${fmtK(m.lost)} souls</b> to dying.</li>`);
   return out.join('')};
  const aw=[['Lone wolf','most deaths while alone',p=>metrics[p.slot].alone],['Respawn enjoyer','most time spent dead',p=>metrics[p.slot].deadS],['Sharpshooter','best shot accuracy',p=>metrics[p.slot].acc||0],['Soul donor','lost the most souls to deaths',p=>metrics[p.slot].lost]];
- return `<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
+ return `<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];if(!f(b))return '';return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
  <section class="card"><h2>Everyone's verdict</h2>${P.map(p=>`<div class="verdict" style="--c:${C[p.team]}"><img src="${icon(p)}" alt=""><div><b>${pname(p)}</b> <span class="muted">${hname(p)} · ${TN[p.team]}</span><ul>${L(p)}</ul></div></div>`).join('')}</section>`}
 // ---------- map layers ----------
 // Replay families are written in a frame shifted from the map's; world = row - shift (the manifest carries the shift).

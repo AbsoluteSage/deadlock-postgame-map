@@ -339,8 +339,8 @@ function pqReadColumn(bytes, meta, leaf) {
         cy: vy.length ? vy.reduce(function (a, b) { return a + b; }, 0) / vy.length : NaN,
         top: top === undefined ? 0 : +top, topDmg: top === undefined ? 0 : byP[top], byP: byP,
         total: teamDmg[0] + teamDmg[1],
-        winner: (kills[0] || kills[1]) ? (kills[0] > kills[1] ? 0 : 1)
-          : (teamDmg[0] || teamDmg[1]) ? (teamDmg[0] >= teamDmg[1] ? 0 : 1)
+        winner: kills[0] !== kills[1] ? (kills[0] > kills[1] ? 0 : 1)
+          : teamDmg[0] !== teamDmg[1] ? (teamDmg[0] > teamDmg[1] ? 0 : 1)
           : null,
         ev: g.ev
       };

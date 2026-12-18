@@ -13,5 +13,8 @@ function soulsTimeline(stats){return (stats||[]).map(function(x){var o=soulsBySo
 /* damage: cat = {Weapons,Melee,Abilities,Other} to enemy heroes (items is shown on its own and is NOT added to heroes: the log lists item damage inside the other sources too), stats = last stat sample */
 function damageBySource(cat,items,stats){cat=cat||{};stats=stats||{};var o={weapons:cat.Weapons||0,melee:cat.Melee||0,abilities:cat.Abilities||0,items:items||0,other:cat.Other||0,troopers:stats.creep_damage||0,camps:stats.neutral_damage||0,boss:stats.boss_damage||0};
   o.heroes=o.weapons+o.melee+o.abilities+o.other;return o}
-var api={soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
+/* net worth every `step` seconds from 0 to dur, ramping from 0 at time 0 to the first sample (the first sample is at 180 s), then interpolated; flat after the last sample */
+function netSeries(stats,dur,step){var st=[{time_stamp_s:0,net_worth:0}].concat((stats||[]).filter(function(x){return x&&x.time_stamp_s>0})),out=[],k=0;
+  for(var t=0;t<=dur;t+=step){while(k<st.length-1&&st[k+1].time_stamp_s<=t)k++;var a=st[k],b=st[k+1],v;if(!b||t<=a.time_stamp_s)v=a.net_worth||0;else v=(a.net_worth||0)+((b.net_worth||0)-(a.net_worth||0))*(t-a.time_stamp_s)/(b.time_stamp_s-a.time_stamp_s);out.push(Math.round(v))}return out}
+var api={netSeries:netSeries,soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SRCX=api})(typeof self!=='undefined'?self:this);
