@@ -69,7 +69,7 @@ async function load(){
     // net worth every 10 s, interpolated between the stat samples
     var nets=[],k=0;for(var t2=0;t2<=DUR;t2+=10){while(k<st.length-1&&st[k+1].time_stamp_s<=t2)k++;var a=st[k],b=st[k+1],v;if(!a)v=0;else if(!b||t2<=a.time_stamp_s)v=a.net_worth;else v=a.net_worth+(b.net_worth-a.net_worth)*(t2-a.time_stamp_s)/(b.time_stamp_s-a.time_stamp_s);nets.push(Math.round(v))}M.net[s]=nets;
     // deaths
-    var dl=[];(pl.death_details||[]).forEach(function(d){M.deaths.push({t:d.game_time_s,victim:s,killer:d.killer_player_slot||0,assists:[],headshot:false});dl.push([d.game_time_s,d.killer_player_slot||0,d.death_duration_s,d.death_pos&&d.death_pos.x,d.death_pos&&d.death_pos.y])});
+    var dl=[];(pl.death_details||[]).forEach(function(d){M.deaths.push({t:d.game_time_s,victim:s,killer:d.killer_player_slot&&d.killer_player_slot!==s?d.killer_player_slot:0,assists:[],headshot:false});dl.push([d.game_time_s,d.killer_player_slot||0,d.death_duration_s,d.death_pos&&d.death_pos.x,d.death_pos&&d.death_pos.y])});
     D.players[s]={stats:st,gold_sources:(last.gold_sources||[]).map(function(g){return{s:g.source,gold:g.gold||0}}),accolades:pl.accolades||[],mvp:pl.mvp_rank,items:(pl.items||[]).map(function(i){return[i.game_time_s,i.item_id,i.upgrade_id,i.sold_time_s]}),deaths:dl,lane:pl.assigned_lane};
     M.players.push({slot:s,account:pl.account_id,name:names[pl.account_id]||'',team:pl.team,hero:pl.hero_id,lane:pl.assigned_lane,final:final});
   });
@@ -88,10 +88,12 @@ async function load(){
   want.forEach(function(n,i){if(got[n])fam[n]=got[n]});
   var SLOTS=PSQ.slotMap(MF,M.players);
   if(fam.deaths&&fam.deaths.length){
-    if(!M.deaths.length)fam.deaths.forEach(function(r){M.deaths.push({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})});
+    if(!M.deaths.length)fam.deaths.forEach(function(r){M.deaths.push({t:r.t,victim:r.victim,killer:r.killer&&r.killer!==r.victim?r.killer:0,headshot:!!r.headshot,assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})});
     else{var byT={};fam.deaths.forEach(function(r){byT[r.t]=r});M.deaths.forEach(function(d){var r=byT[d.t];if(r&&(!d.assists||!d.assists.length))d.assists=[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})}
     M.deaths.sort(function(a,b){return a.t-b.t});
   }
+  // A death the replay credits to the victim (fell, own ability) is nobody's kill: no team gets it, as on the scoreboard.
+  M.deaths.forEach(function(d){if(d.killer===d.victim)d.killer=0});
   var RN={};((MF&&MF.doc&&MF.doc.players)||[]).forEach(function(x){if(x.name)RN[x.account]=x.name});M.players.forEach(function(p){if(!p.name&&RN[p.account])p.name=RN[p.account]});
   var HAVE=PSQ.have(MF);
   return{M:M,D:D,CAT:CAT,H:H,fam:fam,HAVE:HAVE,MF:MF,SLOTS:SLOTS,OBJ:info.objectives||[],MID:info.mid_boss||[],OP:map.objective_positions||{},mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
@@ -162,9 +164,9 @@ function fightsPane(){
 // ---------- kill feed ----------
 // Every death in the replay's own record, oldest first. A death more than 8 s after the one before starts a new fight,
 // and the row gets a gap above it, so the list reads in the same groups as the Fights tab.
-const feed=(fam.deaths||[]).map(r=>({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,
+const feed=(fam.deaths||[]).map(r=>({t:r.t,victim:r.victim,killer:r.killer&&r.killer!==r.victim?r.killer:0,self:r.killer>0&&r.killer===r.victim,headshot:!!r.headshot,
  assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(x=>x>0&&x!==r.victim&&x!==r.killer)})).sort((a,b)=>a.t-b.t);
-const kfWho=(s,cls)=>{const p=SLOTS[s];if(!s||!p)return `<span class="kf-p kf-env ${cls}">Creep or boss</span>`;
+const kfWho=(s,cls,self)=>{const p=SLOTS[s];if(!s||!p)return `<span class="kf-p kf-env ${cls}">${self?'Own death':'Creep or boss'}</span>`;
  return `<span class="kf-p ${cls}" style="--c:${C[p.team]}">${icon(p)?`<img src="${icon(p)}" alt="">`:''}<span>${esc(pname(p))}</span></span>`};
 const kfMate=s=>{const p=SLOTS[s];if(!p)return '';return icon(p)?`<img src="${icon(p)}" alt="${esc(pname(p))}" title="${esc(pname(p))}" style="--c:${C[p.team]}">`:`<i style="--c:${C[p.team]}">${esc(pname(p))}</i>`};
 function killsPane(){
@@ -178,11 +180,11 @@ function killsPane(){
  let last=-99;
  const body=rows.map(e=>{const gap=e.t-last>8;last=e.t;const k=SLOTS[e.killer];
   return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" style="--k:${k?C[k.team]:'var(--mute)'}">
-   <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer')}</td>
+   <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer',e.self)}</td>
    <td class="l">${kfWho(e.victim,'kf-victim')}${e.headshot?'<span class="kf-hs">headshot</span>':''}</td>
    <td class="l kf-as">${e.assists.map(kfMate).join('')||'<span class="muted">—</span>'}</td></tr>`}).join('');
  return `<section class="card"><h2>Kill feed <small>${feed.length} deaths from the replay</small></h2>
-  <div class="kf-sum"><span style="color:${C[0]}">${TN[0]} ${byTeam[0]}</span><span style="color:${C[1]}">${TN[1]} ${byTeam[1]}</span>${env?`<span class="muted">${env} by creeps or bosses</span>`:''}</div>
+  <div class="kf-sum"><span style="color:${C[0]}">${TN[0]} ${byTeam[0]}</span><span style="color:${C[1]}">${TN[1]} ${byTeam[1]}</span>${env?`<span class="muted">${env} by ${feed.some(e=>e.self)?'creeps, bosses or themselves':'creeps or bosses'}</span>`:''}</div>
   <div class="kf-mode" role="group" aria-label="Which kills to list"><button data-kf="all" aria-pressed="${mode==='all'}">Every kill</button><button data-kf="sel" aria-pressed="${mode==='sel'}" style="--c:${selP?C[selP.team]:'var(--tx)'}">Only ${selP?esc(pname(selP)):'the selected player'}</button>
   ${mode==='sel'&&mine?`<span class="muted">${mine.k} kills, ${mine.d} deaths, ${mine.a} assists. Pick another player on the map to switch.</span>`:''}</div>
   <div class="kf-wrap"><table class="kf"><thead><tr><th>Clock</th><th class="l">Killed by</th><th class="l">Died</th><th class="l">Assists</th></tr></thead><tbody>${body||`<tr><td colspan="4" class="l muted">No kills, deaths or assists for this player.</td></tr>`}</tbody></table></div>
