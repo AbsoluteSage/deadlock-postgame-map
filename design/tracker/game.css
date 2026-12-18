@@ -204,3 +204,8 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .sx-leg i,.sx-list i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
 .sx-h{margin:0 0 8px;font-size:15px}.sx-h small{color:var(--mute);font-weight:500}
 .sx-list{display:grid;gap:4px;margin-top:10px;font-size:14px}.sx-list span{display:flex;align-items:center}.sx-list b{margin-left:auto;font-variant-numeric:tabular-nums}.sx-list em{font-style:normal;color:var(--mute);width:44px;text-align:right}
+.vs-mode{margin:0 0 12px}
+.tvs-name{font:800 22px var(--disp)}
+.tvs-col h3{margin:0 0 8px;font:800 18px var(--disp)}
+.tvs-star{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;background:var(--p2);border-radius:10px;padding:8px 12px;margin-bottom:8px}
+.tvs-star small{grid-column:1/-1;color:var(--mute);font-size:12.5px}.tvs-star b{font:800 18px var(--disp)}
