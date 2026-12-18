@@ -197,3 +197,14 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 /* The Idol's carrier: a gold ring and a star on the token itself, so it reads above the canvas. */
 .tok.idol{border-color:#ffd34d;box-shadow:0 0 0 2px #000a,0 0 16px #ffd34d,0 0 0 6px #ffd34d55}
 .tok.idol::after{content:"\2605";position:absolute;right:-9px;top:-11px;font:700 15px/1 var(--ui);color:#ffd34d;text-shadow:0 0 3px #000,0 0 6px #000}
+
+/* Abilities: casts per player and per ability. */
+.ca-p{padding:8px 6px;border-top:1px solid var(--line);border-radius:8px;cursor:pointer}.ca-p:hover{background:var(--p2)}.ca-p.me{background:var(--p2);box-shadow:inset 3px 0 0 var(--c)}
+.ca-h{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}.ca-h .num{text-align:right;font-size:13px;color:var(--mute)}.ca-h .num b{font:800 20px var(--disp);color:var(--tx)}.ca-h .num small{display:block;font-size:12px}
+.ca-r{display:grid;grid-template-columns:24px minmax(0,170px) minmax(0,1fr) 34px;gap:8px;align-items:center;padding:2px 0 2px 4px}.ca-r>b{text-align:right;font-size:13.5px}
+.ca-i{width:24px;height:24px;border-radius:6px;background:var(--p3);object-fit:contain;display:block}.ca-none{display:inline-block}
+.ca-n{font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ca-n em{font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);margin-left:6px}
+.ca-it{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:5px 0 0 4px}.ca-it small{color:var(--mute);font-size:12px;margin-right:2px}.ca-it span{display:inline-flex;align-items:center;gap:3px;font-size:12.5px}
+.ca-ii{width:20px;height:20px;border-radius:5px;background:var(--p3);display:block}
+.ca-top{display:flex;gap:10px;align-items:center}.ca-top .ca-i{width:40px;height:40px;border-radius:8px}
+.ca-tn{display:inline-flex;align-items:center;gap:8px}
