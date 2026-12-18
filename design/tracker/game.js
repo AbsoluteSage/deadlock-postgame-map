@@ -22,6 +22,14 @@ var GEN={Bullet:1,Melee:1,Ability:1,UnknownAbility:1};
 function prettyName(n){var cls=n;n=String(n).replace(/^(citadel_ability_|citadel_weapon_|ability_|upgrade_|citadel_pickup_|Citadel_Graph_|modifier_)/,'').replace(/_set(_crit)?$/,function(a,c){return c?' headshot':' weapon'}).replace(/_crit$/,' headshot').replace(/\/.*$/,'').replace(/_/g,' ').trim();return n.charAt(0).toUpperCase()+n.slice(1)}
 function srcType(n){if(/^Bullet$|_weapon_|weapon_/.test(n)||/_set(_crit)?$/.test(n))return'Weapons';if(/melee/i.test(n))return'Melee';if(/^upgrade_/.test(n))return'Items';if(/^(Citadel_Graph|modifier_|base_stat|Misc|UnknownAbility|Ability$|ability_unknown)/.test(n))return'Other';return'Abilities'}
 var BOXES=['http://127.0.0.1:47615','https://2d-poststats.fly.dev'];
+// Third source: the public archive of parsed matches on GitHub (plain files, one folder per match).
+// Its demo.json lists artifacts as demo/N.parquet relative to the match folder, which PSQ.joinArtifact already resolves from this base.
+var ARCHIVE='https://raw.githubusercontent.com/Greamos/2d-poststats-archive/main';
+async function archiveManifest(id){var c=new AbortController(),t=setTimeout(function(){c.abort()},15000);
+  try{var r=await fetch(ARCHIVE+'/matches/'+id+'/demo.json',{signal:c.signal});if(!r.ok)return{base:null,doc:null,source:''};var doc=await r.json();
+    if(!doc||!doc.families||!doc.families.length)return{base:null,doc:null,source:''};return{base:ARCHIVE,doc:doc,source:'archive'}}
+  catch(e){return{base:null,doc:null,source:''}}finally{clearTimeout(t)}}
+async function replaySource(id){if(QP.src==='archive')return archiveManifest(id);var m=await PSQ.getManifest(id,BOXES);return m&&m.doc?m:archiveManifest(id)}
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 async function boxMeta(base,id){var c=new AbortController(),t=setTimeout(function(){c.abort()},base.indexOf('127.')>0?1500:20000);try{var r=await fetch(base+'/match/'+id+'/metadata.json',{signal:c.signal});return r.ok?await r.json():null}finally{clearTimeout(t)}}
 function waiting(msg){document.getElementById('pane').innerHTML='<section class="card"><h2>Getting this match ready</h2><p style="font-size:16px;margin:0 0 8px">'+esc(msg)+'</p><p class="muted" style="margin:0">The first open of a new match downloads and reads its replay. This can take up to two minutes.</p></section>'}
@@ -41,7 +49,7 @@ async function load(){
   var id=QP.m&&/^\d{6,20}$/.test(QP.m)?QP.m:'';if(!id){picker();return null}
   document.getElementById('mi').textContent='Loading match '+id+'…';
   document.title='2DPS:MATCH '+id;
-  var p=await Promise.all([getMeta(id),PSQ.getManifest(id,BOXES),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
+  var p=await Promise.all([getMeta(id),replaySource(id),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
   var info=p[0].match_info||p[0],MF=p[1],heroes=p[2],items=p[3],map=p[4];
   var H={};heroes.forEach(function(h){H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image}});
   var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
@@ -76,7 +84,7 @@ async function load(){
   M.result=[{team:0,score:kt[0],win:info.winning_team===0?1:0},{team:1,score:kt[1],win:info.winning_team===1?1:0}];
   M.players.sort(function(a,b){return a.team-b.team||a.slot-b.slot});
   M.you=null;if(QP.you){M.players.forEach(function(m){if(String(m.account)===String(QP.you))M.you=m.slot})}
-  var want=['items','deaths','heroDamage'],fam={},got=await PSQ.getFamilies(MF,id,want);
+  var want=['items','deaths','heroDamage','board'],fam={},got=await PSQ.getFamilies(MF,id,want);
   want.forEach(function(n,i){if(got[n])fam[n]=got[n]});
   var SLOTS=PSQ.slotMap(MF,M.players);
   if(fam.deaths&&fam.deaths.length){
@@ -84,8 +92,9 @@ async function load(){
     else{var byT={};fam.deaths.forEach(function(r){byT[r.t]=r});M.deaths.forEach(function(d){var r=byT[d.t];if(r&&(!d.assists||!d.assists.length))d.assists=[r.a1,r.a2,r.a3,r.a4,r.a5].filter(function(x){return x>0&&x!==r.victim})})}
     M.deaths.sort(function(a,b){return a.t-b.t});
   }
+  var RN={};((MF&&MF.doc&&MF.doc.players)||[]).forEach(function(x){if(x.name)RN[x.account]=x.name});M.players.forEach(function(p){if(!p.name&&RN[p.account])p.name=RN[p.account]});
   var HAVE=PSQ.have(MF);
-  return{M:M,D:D,CAT:CAT,H:H,fam:fam,HAVE:HAVE,MF:MF,SLOTS:SLOTS,mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
+  return{M:M,D:D,CAT:CAT,H:H,fam:fam,HAVE:HAVE,MF:MF,SLOTS:SLOTS,OBJ:info.objectives||[],MID:info.mid_boss||[],OP:map.objective_positions||{},mapUrl:(map.images&&(map.images.minimap||map.images.plain))||''};
 }
 
 (async function(){
@@ -101,6 +110,8 @@ const fmtN=n=>Math.round(n).toLocaleString('en'),fmtK=n=>Math.abs(n)>=10000?(n/1
 const fmtT=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'),pct=(a,b)=>b?Math.round(a/b*100):0;
 const hname=p=>H[p.hero]?H[p.hero].name:'Hero '+p.hero,pname=p=>p.name||hname(p),icon=p=>(H[p.hero]&&H[p.hero].icon)||'';
 const px=(s,t)=>M.pos[s][Math.min(DUR,Math.max(0,Math.floor(t)))*2],py=(s,t)=>M.pos[s][Math.min(DUR,Math.max(0,Math.floor(t)))*2+1];
+const lerpPos=(s,t)=>{t=Math.min(DUR,Math.max(0,t));const i=Math.floor(t),f=t-i,a=M.pos[s],x0=a[i*2],y0=a[i*2+1];if(!f||i>=DUR)return[x0,y0];
+ const x1=a[i*2+2],y1=a[i*2+3];if(Math.abs(x1-x0)+Math.abs(y1-y0)>1800||M.alive[s][i]!==M.alive[s][i+1])return[x0,y0];return[x0+(x1-x0)*f,y0+(y1-y0)*f]};
 const mapX=wx=>(wx+R)/(2*R)*100,mapY=wy=>(R-wy)/(2*R)*100;
 const dead=(s,t)=>M.alive[s][Math.min(Math.floor(t),M.alive[s].length-1)]==='0';
 const netAt=(s,t)=>M.net[s][Math.min(Math.floor(t/10),M.net[s].length-1)];
@@ -125,13 +136,13 @@ const metrics={};for(const p of P){const s=p.slot,mine=M.deaths.filter(e=>e.vict
 // ---------- UI state ----------
 const mb=$('mb'),cv=$('cv'),cx=cv.getContext('2d'),toks={};
 for(const p of P){const b=document.createElement('button');b.className='tok';b.style.setProperty('--c',C[p.team]);b.style.backgroundImage=`url(${icon(p)})`;b.setAttribute('aria-label',pname(p));b.innerHTML=`<span class="n">${pname(p)}</span>`;b.onclick=()=>select(p.slot);mb.appendChild(b);toks[p.slot]=b}
-const NEED={fights:['deaths'],abilities:['items']};
+const NEED={board:['board'],fights:['deaths'],kills:['deaths'],abilities:['items']};
 const HAS=k=>(NEED[k]||[]).every(f=>!!HAVE[f]);
-const TABS=[['overview','Overview'],['players','Players'],['fights','Fights'],['souls','Souls'],['damage','Damage'],['abilities','Abilities'],['verdicts','Verdicts']];
+const TABS=[['overview','Overview'],['board','Scoreboard'],['players','Players'],['fights','Fights'],['kills','Kills'],['objectives','Objectives'],['teams','Teams'],['vs','VS'],['career','Career'],['souls','Souls'],['damage','Damage'],['abilities','Abilities'],['verdicts','Verdicts']];
 $('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-selected="${k===st.tab}" aria-disabled="${HAS(k)?'false':'true'}" style="${HAS(k)?'':'opacity:.45'}" title="${HAS(k)?'':'needs '+NEED[k].join(' + ')}">${l}</button>`).join('');
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.tab=b.dataset.k;for(const x of $('tabs').children)x.setAttribute('aria-selected',x===b);pane()};
 function seg(id,key){$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);st[key]=key==='spd'?+b.dataset.v:b.dataset.v;draw()}}seg('spd','spd');seg('trail','trail');
-function select(s){st.sel=s;selcard();if(['players','souls','damage','abilities','verdicts'].includes(st.tab))pane();draw()}
+function select(s){st.sel=s;selcard();if(['career','vs','board','players','kills','souls','damage','abilities','verdicts'].includes(st.tab))pane();draw()}
 function selcard(){const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').style.setProperty('--c',C[p.team]);$('selcard').innerHTML=`<img src="${icon(p)}" alt=""><div><b>${pname(p)}</b><small>${hname(p)} · ${TN[p.team]}${D.players[p.slot]&&D.players[p.slot].mvp?' · MVP rank '+D.players[p.slot].mvp:''}</small></div>`}
 const chipsHtml=()=>[0,1].map(t=>`<div class="chips" style="margin-bottom:6px">${P.filter(p=>p.team===t).map(p=>`<button class="chip" data-s="${p.slot}" style="--c:${C[t]}" aria-pressed="${p.slot===st.sel}"><img src="${icon(p)}" alt="">${pname(p)}</button>`).join('')}</div>`).join('');
 const bindChips=()=>document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>select(+b.dataset.s));
@@ -148,6 +159,203 @@ function fightsPane(){
  const who=f=>f.winner===null?'—':`<span style="color:${C[f.winner]}">${TN[f.winner]}</span>`;
  return `<section class="card"><h2>Fights</h2><p class="muted">Deaths within 8 s of each other, with the damage each side dealt in that window. Kills from the deaths family, damage from heroDamage, positions from the metadata document.</p>
  <table><thead><tr><th>Clock</th><th>Where</th><th>Kills</th><th>Damage Amber / Sapphire</th><th>Won by</th></tr></thead><tbody>${fights.map((f,i)=>`<tr class="click" data-f="${i}"><td class="num">${fmtT(f.start)}</td><td>${isFinite(f.cx)?region(f.cx,f.cy):'—'}</td><td class="num">${f.kills[0]} / ${f.kills[1]}</td><td class="num">${dmg(f)}</td><td>${who(f)}</td></tr>`).join('')}</tbody></table></section>`}
+// ---------- kill feed ----------
+// Every death in the replay's own record, oldest first. A death more than 8 s after the one before starts a new fight,
+// and the row gets a gap above it, so the list reads in the same groups as the Fights tab.
+const feed=(fam.deaths||[]).map(r=>({t:r.t,victim:r.victim,killer:r.killer||0,headshot:!!r.headshot,
+ assists:[r.a1,r.a2,r.a3,r.a4,r.a5].filter(x=>x>0&&x!==r.victim&&x!==r.killer)})).sort((a,b)=>a.t-b.t);
+const kfWho=(s,cls)=>{const p=SLOTS[s];if(!s||!p)return `<span class="kf-p kf-env ${cls}">Creep or boss</span>`;
+ return `<span class="kf-p ${cls}" style="--c:${C[p.team]}">${icon(p)?`<img src="${icon(p)}" alt="">`:''}<span>${esc(pname(p))}</span></span>`};
+const kfMate=s=>{const p=SLOTS[s];if(!p)return '';return icon(p)?`<img src="${icon(p)}" alt="${esc(pname(p))}" title="${esc(pname(p))}" style="--c:${C[p.team]}">`:`<i style="--c:${C[p.team]}">${esc(pname(p))}</i>`};
+function killsPane(){
+ if(!HAS('kills')||!feed.length)return missingCard('Kills',NEED.kills);
+ const sel=st.sel,mode=st.kf==='sel'?'sel':'all',selP=bySlot[sel];
+ // The board's slots and the replay's slots are matched through SLOTS by account, so compare players, not numbers.
+ const isSel=s=>SLOTS[s]&&selP&&SLOTS[s]===selP;
+ const rows=mode==='sel'?feed.filter(e=>isSel(e.killer)||isSel(e.victim)||e.assists.some(isSel)):feed;
+ const byTeam=[0,1].map(t=>feed.filter(e=>SLOTS[e.killer]&&SLOTS[e.killer].team===t).length),env=feed.filter(e=>!SLOTS[e.killer]).length;
+ const mine=selP?{k:feed.filter(e=>isSel(e.killer)).length,d:feed.filter(e=>isSel(e.victim)).length,a:feed.filter(e=>e.assists.some(isSel)).length}:null;
+ let last=-99;
+ const body=rows.map(e=>{const gap=e.t-last>8;last=e.t;const k=SLOTS[e.killer];
+  return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" style="--k:${k?C[k.team]:'var(--mute)'}">
+   <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer')}</td>
+   <td class="l">${kfWho(e.victim,'kf-victim')}${e.headshot?'<span class="kf-hs">headshot</span>':''}</td>
+   <td class="l kf-as">${e.assists.map(kfMate).join('')||'<span class="muted">—</span>'}</td></tr>`}).join('');
+ return `<section class="card"><h2>Kill feed <small>${feed.length} deaths from the replay</small></h2>
+  <div class="kf-sum"><span style="color:${C[0]}">${TN[0]} ${byTeam[0]}</span><span style="color:${C[1]}">${TN[1]} ${byTeam[1]}</span>${env?`<span class="muted">${env} by creeps or bosses</span>`:''}</div>
+  <div class="kf-mode" role="group" aria-label="Which kills to list"><button data-kf="all" aria-pressed="${mode==='all'}">Every kill</button><button data-kf="sel" aria-pressed="${mode==='sel'}" style="--c:${selP?C[selP.team]:'var(--tx)'}">Only ${selP?esc(pname(selP)):'the selected player'}</button>
+  ${mode==='sel'&&mine?`<span class="muted">${mine.k} kills, ${mine.d} deaths, ${mine.a} assists. Pick another player on the map to switch.</span>`:''}</div>
+  <div class="kf-wrap"><table class="kf"><thead><tr><th>Clock</th><th class="l">Killed by</th><th class="l">Died</th><th class="l">Assists</th></tr></thead><tbody>${body||`<tr><td colspan="4" class="l muted">No kills, deaths or assists for this player.</td></tr>`}</tbody></table></div>
+  <p class="muted kf-note">Click a row to jump the map to a few seconds before that kill. A gap between rows means a new fight.</p></section>`}
+// ---------- scoreboard ----------
+// The end-of-match line for each player, taken from the last second the replay's board family recorded for them,
+// and the items they still held: every purchase in the items family, minus the ones they later sold.
+const finalRow={};(fam.board||[]).forEach(r=>{if(!finalRow[r.slot]||r.t>finalRow[r.slot].t)finalRow[r.slot]=r});
+const heldItems={};(fam.items||[]).slice().sort((a,b)=>a.t-b.t).forEach(r=>{const h=heldItems[r.slot]=heldItems[r.slot]||[];
+ if(r.sell){const i=h.lastIndexOf(r.item);if(i>=0)h.splice(i,1)}else h.push(r.item)});
+const statAt=(s,t,k)=>{const a=lastSamples(s);let p0={time_stamp_s:0},v0=0;for(const x of a){const v=x[k]||0;if(x.time_stamp_s>=t){const span=x.time_stamp_s-p0.time_stamp_s;return span>0?v0+(v-v0)*(t-p0.time_stamp_s)/span:v}p0=x;v0=v}return v0};
+const farmEnd=s=>{const x=stats(s)||{};return{tk:x.creep_kills||0,ck:x.neutral_kills||0,ts:x.gold_lane_creep||0,cs:x.gold_neutral_creep||0}};
+function boardPane(){
+ const rows=Object.values(finalRow);
+ if(!HAS('board')||!rows.length)return missingCard('Scoreboard',NEED.board);
+ const cols=[['level','Level'],['kda','K / D / A'],['net','Souls'],['hero_dmg','Hero damage'],['obj_dmg','Objective damage'],['hero_heal','Healing'],['last_hits','Last hits'],['tk','Troopers killed'],['ck','Camp monsters killed']];
+ // The best value in each column across all twelve is set in the team colour of whoever holds it.
+ rows.forEach(r=>{const p=SLOTS[r.slot],f=p?farmEnd(p.slot):{};r.tk=f.tk||0;r.ck=f.ck||0;r.ts=f.ts||0;r.cs=f.cs||0});
+ const best={};cols.forEach(([k])=>{if(k!=='kda')best[k]=Math.max(...rows.map(r=>r[k]||0))});
+ const minutes=Math.max(1,DUR/60),win=M.result.find(r=>r.win==1);
+ const team=t=>{const list=rows.filter(r=>r.team===t).sort((a,b)=>b.net-a.net),tot=k=>list.reduce((a,r)=>a+(r[k]||0),0);
+  const cell=(r,k,txt)=>`<td class="num${r[k]&&r[k]===best[k]?' sb-top':''}">${txt}</td>`;
+  return `<section class="card sb-team" style="--c:${C[t]}"><div class="team-h" style="--c:${C[t]}"><span>${TN[t]}${win&&win.team===t?' won':''}</span><small>${tot('kills')} kills, ${fmtN(tot('net'))} souls</small></div>
+  <div class="sb-wrap"><table class="sb"><thead><tr><th class="l">Player</th>${cols.map(([k,l])=>`<th>${l}</th>`).join('')}<th class="l">Items held at the end</th></tr></thead><tbody>
+  ${list.map(r=>{const p=SLOTS[r.slot],hero=H[r.hero],it=heldItems[r.slot]||[];
+   const sel=p&&bySlot[st.sel]===p;
+   return `<tr class="click${sel?' me':''}" data-sb="${p?p.slot:''}">
+    <td class="l"><span class="who" style="--c:${C[t]}">${hero&&hero.icon?`<img src="${hero.icon}" alt="">`:''}<span>${esc(p?pname(p):'Slot '+r.slot)}<small>${esc(hero?hero.name:'Hero '+r.hero)}</small></span></span></td>
+    ${cell(r,'level',r.level)}<td class="num">${r.kills} / ${r.deaths} / ${r.assists}</td>
+    ${cell(r,'net',fmtN(r.net))}${cell(r,'hero_dmg',fmtK(r.hero_dmg))}${cell(r,'obj_dmg',fmtK(r.obj_dmg))}${cell(r,'hero_heal',fmtK(r.hero_heal))}
+    <td class="num${r.last_hits===best.last_hits?' sb-top':''}">${r.last_hits}<small class="muted"> / ${r.denies}</small></td>
+    <td class="num${r.tk&&r.tk===best.tk?' sb-top':''}" title="${fmtN(r.ts)} souls from troopers">${r.tk}</td><td class="num${r.ck&&r.ck===best.ck?' sb-top':''}" title="${fmtN(r.cs)} souls from camps">${r.ck}</td>
+    <td class="l sb-items">${it.map(id=>CAT[id]&&CAT[id].f?`<img src="${CAT[id].f}" alt="${esc(CAT[id].n)}" title="${esc(CAT[id].n)}">`:'').join('')||'<span class="muted">none</span>'}</td></tr>`}).join('')}
+  </tbody><tfoot><tr><td class="l">Team</td><td></td><td class="num">${tot('kills')} / ${tot('deaths')} / ${tot('assists')}</td><td class="num">${fmtN(tot('net'))}</td><td class="num">${fmtK(tot('hero_dmg'))}</td><td class="num">${fmtK(tot('obj_dmg'))}</td><td class="num">${fmtK(tot('hero_heal'))}</td><td class="num">${tot('last_hits')}</td><td class="num">${tot('tk')}</td><td class="num">${tot('ck')}</td><td class="l muted">${fmtN(tot('net')/minutes)} souls a minute</td></tr></tfoot></table></div></section>`};
+ return team(0)+team(1)+`<p class="muted sb-note">From the replay's last recorded second. Bold values are the best in the match. Last hits are shown with denies after the slash. Troopers and camp monsters killed come from the game's match record; hover them for the souls they gave. Click a player to follow them on the map.</p>`}
+// ---------- objectives ----------
+// Names follow the in-game structures. Lane is read from the objective id: guardians 1-4, walkers 5-8, base guardians 12-15.
+const LANE={1:'left',2:'left-middle',3:'middle',4:'right'};
+function objName(id){if(id>=1&&id<=4)return LANE[id]+' Guardian';if(id>=5&&id<=8)return LANE[id-4]+' Walker';if(id>=12&&id<=15)return LANE[id-11]+' base Guardian';
+ if(id===10||id===11)return 'Shrine';if(id===9)return 'Titan';if(id===0)return 'Patron';return 'Structure '+id}
+const OBJEV0=[...ctx.OBJ.filter(o=>o.destroyed_time_s>0).map(o=>({t:o.destroyed_time_s,kind:'obj',lost:o.team,taker:1-o.team,id:o.team_objective_id,name:objName(o.team_objective_id),siege:o.first_damage_time_s?o.destroyed_time_s-o.first_damage_time_s:null})),
+ ...ctx.MID.map(m=>({t:m.destroyed_time_s,kind:'mid',taker:m.team_claimed,killer:m.team_killed}))].sort((a,b)=>a.t-b.t);
+const objShape=(e,c)=>{const sz=14;
+ if(e.kind==='idol')return `<svg class="ob-i" viewBox="0 0 16 16" width="${sz}" height="${sz}" aria-hidden="true"><path d="M8 1 10 6 15 6.2 11 9.4 12.4 14.5 8 11.6 3.6 14.5 5 9.4 1 6.2 6 6Z" fill="#ffd34d" stroke="${c}" stroke-width="1.6"/></svg>`;
+ if(e.kind==='rift')return `<svg class="ob-i" viewBox="0 0 16 16" width="${sz}" height="${sz}" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="${c}" stroke-width="2.6"/><circle cx="8" cy="8" r="2" fill="${c}"/></svg>`;
+ if(e.kind==='mid')return `<svg class="ob-i" viewBox="0 0 16 16" width="${sz}" height="${sz}" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="${c}" stroke="#000a" stroke-width="1.5"/><circle cx="8" cy="8" r="2.2" fill="#0009"/></svg>`;
+ const dia=e.id===9||e.id===0||e.id===10||e.id===11;return `<svg class="ob-i" viewBox="0 0 16 16" width="${sz}" height="${sz}" aria-hidden="true">${dia?`<path d="M8 1.5 14.5 8 8 14.5 1.5 8Z" fill="${c}" stroke="#000a" stroke-width="1.5"/>`:`<rect x="${e.id>=5&&e.id<=8?2:3.5}" y="${e.id>=5&&e.id<=8?2:3.5}" width="${e.id>=5&&e.id<=8?12:9}" height="${e.id>=5&&e.id<=8?12:9}" fill="${c}" stroke="#000a" stroke-width="1.5"/>`}</svg>`};
+function objPane(){const OBJEV=[...OBJEV0,...(LD.wev||[])].sort((a,b)=>a.t-b.t);
+ if(!OBJEV.length)return `<section class="card"><h2>Objectives</h2><p class="muted">This match's record has no structure or Mid-Boss times.</p></section>`;
+ const lost=[0,1].map(tm=>OBJEV.filter(e=>e.kind==='obj'&&e.lost===tm).length),mids=[0,1].map(tm=>OBJEV.filter(e=>e.kind==='mid'&&e.taker===tm).length);
+ const strip=OBJEV.map(e=>{const cc=e.taker==null?'#8a8494':C[e.taker];return `<button class="ob-dot ${e.taker===1?'dn':'up'}" style="left:${e.t/DUR*100}%;--c:${cc}" data-ot="${e.kind==='idol'||e.kind==='rift'?Math.max(0,e.t-8):e.t}" title="${fmtT(e.t)} ${e.kind==='mid'?'Mid-Boss':e.kind==='idol'?'Idol delivered':e.kind==='rift'?'Rift '+e.num:esc(e.name)}" aria-label="Jump to ${fmtT(e.t)}">${objShape(e,cc)}</button>`}).join('');
+ const idols=[0,1].map(tm=>OBJEV.filter(e=>e.kind==='idol'&&e.taker===tm).length),rifts=[0,1].map(tm=>OBJEV.filter(e=>e.kind==='rift'&&e.taker===tm).length),hasW=!!(LD.wev&&LD.wev.length);
+ const row=e=>{const cc=e.taker==null?'#8a8494':C[e.taker];
+  if(e.kind==='idol')return `<li class="ob-row" data-ot="${Math.max(0,e.t-8)}" style="--c:${cc}"><b class="num">${fmtT(e.t)}</b>${objShape(e,cc)}<span><span style="color:${cc}">${TN[e.taker]}</span> delivered the Idol${e.p?` <small class="muted">carried in by ${esc(pname(e.p))} (${esc(hname(e.p))})</small>`:''}</span></li>`;
+  if(e.kind==='rift')return `<li class="ob-row" data-ot="${Math.max(0,e.t-8)}" style="--c:${cc}"><b class="num">${fmtT(e.t)}</b>${objShape(e,cc)}<span>${e.taker==null?`Rift ${e.num} closed with no team scoring it`:`<span style="color:${cc}">${TN[e.taker]}</span> captured Rift ${e.num}`}${e.opened!=null&&e.taker!=null?` <small class="muted">${e.t-e.opened} s after it opened</small>`:''}</span></li>`;
+  if(e.kind==='mid'){const steal=e.taker!==e.killer;return `<li class="ob-row" data-ot="${e.t}" style="--c:${C[e.taker]}"><b class="num">${fmtT(e.t)}</b>${objShape(e,C[e.taker])}<span><span style="color:${C[e.taker]}">${TN[e.taker]}</span> ${steal?`stole the Mid-Boss after <span style="color:${C[e.killer]}">${TN[e.killer]}</span> killed it`:'killed the Mid-Boss and took the Rejuvenator'}</span></li>`}
+  return `<li class="ob-row" data-ot="${e.t}" style="--c:${C[e.taker]}"><b class="num">${fmtT(e.t)}</b>${objShape(e,C[e.taker])}<span><span style="color:${C[e.taker]}">${TN[e.taker]}</span> destroyed ${TN[e.lost]}'s ${esc(e.name)}${e.siege!=null&&e.siege>0?` <small class="muted">${e.siege<90?e.siege+' s':Math.round(e.siege/60)+' min'} after the first hit</small>`:''}</span></li>`};
+ return `<section class="card"><h2>Objectives <small>structures, Mid-Boss${LD.wev&&LD.wev.length?', Idol and Rifts':''}, in order</small></h2>
+ <div class="ob-sum">${[0,1].map(tm=>`<div style="--c:${C[1-tm]}"><b style="color:${C[1-tm]}">${TN[1-tm]}</b><span>destroyed ${lost[tm]} structures, took the Mid-Boss ${mids[1-tm]}×${hasW?`, delivered the Idol ${idols[1-tm]}×, captured ${rifts[1-tm]} Rift${rifts[1-tm]===1?'':'s'}`:''}</span></div>`).join('')}</div>
+ <div class="ob-strip" aria-label="Objectives over the match">${strip}<span class="ob-mid"></span>${Array.from({length:Math.floor(DUR/300)+1},(_,i)=>`<span class="ob-tick" style="left:${i*300/DUR*100}%">${i*5}:00</span>`).join('')}</div>
+ <ol class="ob-list">${OBJEV.map(row).join('')}</ol>
+ <p class="muted ob-note">Amber's events sit above the line, Sapphire's below. Click any of them to jump the map there. Towers on the map turn grey when they fall.</p></section>`}
+// ---------- teams ----------
+// Small SVG line chart drawn in a fixed 800-wide box that scales with the card.
+function lines(series,{h=230,fmt=fmtK,mid=false,W=520}={}){const pad=8,top=12,bot=22,xs=t=>pad+t/DUR*(W-pad*2-46);let lo=0,hi=1;for(const s of series)for(const [,v] of s.pts){hi=Math.max(hi,v);lo=Math.min(lo,v)}
+ if(mid){const m=Math.max(Math.abs(lo),hi);lo=-m;hi=m}const ys=v=>top+(hi-v)/(hi-lo||1)*(h-top-bot);
+ const grid=Array.from({length:Math.floor(DUR/300)+1},(_,i)=>`<line x1="${xs(i*300)}" x2="${xs(i*300)}" y1="${top}" y2="${h-bot}" class="g"/><text x="${xs(i*300)+3}" y="${h-6}">${i*5}:00</text>`).join('');
+ const zero=mid||lo<0?`<line x1="${pad}" x2="${W-46}" y1="${ys(0)}" y2="${ys(0)}" class="z"/>`:'';
+ const paths=series.map(s=>{const d=s.pts.map(([t,v],i)=>(i?'L':'M')+xs(t).toFixed(1)+' '+ys(v).toFixed(1)).join('');const [lt,lv]=s.pts[s.pts.length-1];return `<path d="${d}" stroke="${s.c}" class="ln"${s.dash?' stroke-dasharray="6 5"':''}/><text x="${xs(lt)+5}" y="${ys(lv)+4}" fill="${s.c}" class="end">${fmt(lv)}</text>`}).join('');
+ return `<svg class="ch" viewBox="0 0 ${W} ${h}" role="img" aria-label="${series.map(s=>s.label).join(' and ')} over time">${grid}${zero}${paths}</svg>`}
+const DKIND={1:['Weapon','#f0d48a'],2:['Spirit','#b58cff'],3:['Melee','#ff8f7d'],7:['Other','#7fd6c2']};
+function teamsPane(){const step=30,ts=[];for(let t=0;t<=DUR;t+=step)ts.push(t);if(ts[ts.length-1]!==DUR)ts.push(DUR);
+ const nw=[0,1].map(tm=>({c:C[tm],label:TN[tm]+' souls',pts:ts.map(t=>[t,teamNet(tm,t)])}));
+ const bins=Math.ceil(DUR/300),kb=[0,1].map(tm=>{const a=new Array(bins).fill(0);for(const e of M.deaths){const k=bySlot[e.killer];if(k&&k.team===tm)a[Math.min(bins-1,Math.floor(e.t/300))]++}return a});
+ const kmax=Math.max(1,...kb[0],...kb[1]);
+ const kbars=`<div class="kb">${kb[0].map((_,i)=>`<div class="kb-c"><div class="kb-b"><i style="height:${kb[0][i]/kmax*100}%;background:${C[0]}" title="Amber ${kb[0][i]}"><b>${kb[0][i]||''}</b></i><i style="height:${kb[1][i]/kmax*100}%;background:${C[1]}" title="Sapphire ${kb[1][i]}"><b>${kb[1][i]||''}</b></i></div><small>${i*5}–${Math.min(i*5+5,Math.ceil(DUR/60))}</small></div>`).join('')}</div>`;
+ let troopers='<p class="muted">Loading the replay\'s trooper data…</p>';
+ if(!HAVE.minions)troopers='<p class="muted">This match has no replay trooper data, so this chart is not available.</p>';
+ else if(LD.troop){if(!LD.tcount){LD.tcount=[[],[]];for(let t=0;t<=DUR;t++){const a=LD.troop[t]||[];let n0=0,n1=0;for(let i=2;i<a.length;i+=3)a[i]===0?n0++:n1++;LD.tcount[0][t]=n0;LD.tcount[1][t]=n1}}
+  troopers=lines([0,1].map(tm=>({c:C[tm],label:TN[tm]+' troopers',pts:ts.map(t=>{let sum=0,n=0;for(let q=Math.max(0,t-29);q<=t;q++){sum+=LD.tcount[tm][q]||0;n++}return[t,Math.round(sum/n)]})})),{fmt:v=>String(v)})}
+ const farmT=(tm,t,k)=>P.filter(p=>p.team===tm).reduce((a,p)=>a+statAt(p.slot,t,k),0);
+ const farmSeries=[0,1].flatMap(tm=>[{c:C[tm],label:TN[tm]+' troopers',pts:ts.map(t=>[t,farmT(tm,t,'creep_kills')])},{c:C[tm],dash:1,label:TN[tm]+' camp monsters',pts:ts.map(t=>[t,farmT(tm,t,'neutral_kills')])}]);
+ const farmEndT=(tm,k)=>P.filter(p=>p.team===tm).reduce((a,p)=>a+(farmEnd(p.slot)[k]||0),0);
+ const fr=Object.values(finalRow),tot=(tm,k)=>fr.filter(r=>r.team===tm).reduce((a,r)=>a+(r[k]||0),0);
+ const farm=fr.length?`<table class="tm-farm"><thead><tr><th class="l"></th><th>Last hits</th><th>Denies</th><th>Troopers killed</th><th>Camp monsters killed</th><th>Objective damage</th><th>Healing</th></tr></thead><tbody>${[0,1].map(tm=>`<tr><td class="l"><b style="color:${C[tm]}">${TN[tm]}</b></td><td class="num">${fmtN(tot(tm,'last_hits'))}</td><td class="num">${fmtN(tot(tm,'denies'))}</td><td class="num" title="${fmtN(farmEndT(tm,'ts'))} souls">${fmtN(farmEndT(tm,'tk'))}</td><td class="num" title="${fmtN(farmEndT(tm,'cs'))} souls">${fmtN(farmEndT(tm,'ck'))}</td><td class="num">${fmtK(tot(tm,'obj_dmg'))}</td><td class="num">${fmtK(tot(tm,'hero_heal'))}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Needs the replay\'s board data.</p>';
+ let dmg='<p class="muted">Needs the replay\'s hero damage data.</p>';
+ if(fam.heroDamage&&fam.heroDamage.length){const by={};for(const r of fam.heroDamage){const p=SLOTS[r.slot];if(!p||!r.dealt)continue;const o=by[p.slot]=by[p.slot]||{1:0,2:0,3:0,7:0};o[DKIND[r.kind]?r.kind:7]+=r.dealt}
+  const mx=Math.max(1,...Object.values(by).map(o=>o[1]+o[2]+o[3]+o[7]));
+  dmg=`<div class="dk-key">${Object.values(DKIND).map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`+[0,1].map(tm=>`<div class="dk-team"><b style="color:${C[tm]}">${TN[tm]}</b>${P.filter(p=>p.team===tm&&by[p.slot]).sort((a,b)=>{const s=o=>o[1]+o[2]+o[3]+o[7];return s(by[b.slot])-s(by[a.slot])}).map(p=>{const o=by[p.slot],sum=o[1]+o[2]+o[3]+o[7];
+   return `<div class="dk-row">${who(p)}<div class="dk-bar" style="width:${sum/mx*100}%">${[1,2,3,7].map(k=>o[k]?`<i style="flex:${o[k]};background:${DKIND[k][1]}" title="${DKIND[k][0]} ${fmtN(o[k])}"></i>`:'').join('')}</div><span class="num">${fmtK(sum)}</span></div>`}).join('')}</div>`).join('')}
+ return `<div class="row2"><section class="card"><h2>Souls per team <small>every 30 seconds</small></h2>${lines(nw)}</section>
+ <section class="card"><h2>Kills per team <small>in 5-minute blocks</small></h2>${kbars}</section></div>
+ <div class="row2"><section class="card"><h2>Troopers on the map <small>alive per team, 30-second average</small></h2>${troopers}</section>
+ <section class="card"><h2>Lane and jungle work <small>end of match</small></h2>${farm}</section></div>
+ <section class="card"><h2>Troopers and camps killed <small>running total per team · solid troopers, dashed camp monsters</small></h2>${lines(farmSeries,{fmt:v=>fmtN(v),W:1040,h:260})}<p class="muted tm-src">Souls from troopers: <b style="color:${C[0]}">${fmtK(farmEndT(0,'ts'))}</b> Amber, <b style="color:${C[1]}">${fmtK(farmEndT(1,'ts'))}</b> Sapphire. From camps: <b style="color:${C[0]}">${fmtK(farmEndT(0,'cs'))}</b> Amber, <b style="color:${C[1]}">${fmtK(farmEndT(1,'cs'))}</b> Sapphire.</p></section>
+ <section class="card"><h2>Hero damage by type <small>damage dealt to enemy heroes</small></h2>${dmg}</section>`}
+// ---------- VS: two players side by side ----------
+function vsPane(){const A=bySlot[st.sel];
+ // default rival: the enemy who killed the selected player most, else the enemy in the same lane, else the first enemy
+ if(!st.vs||st.vs===st.sel||!bySlot[st.vs]){const foes=P.filter(p=>p.team!==A.team),cnt=s=>M.deaths.filter(e=>e.victim===A.slot&&e.killer===s).length;st.vs=(foes.slice().sort((x,y)=>cnt(y.slot)-cnt(x.slot)||(y.lane===A.lane)-(x.lane===A.lane))[0]||P.find(p=>p!==A)).slot}
+ const B=bySlot[st.vs],fA=A.final,fB=B.final,rA=Object.values(finalRow).find(r=>SLOTS[r.slot]===A)||{},rB=Object.values(finalRow).find(r=>SLOTS[r.slot]===B)||{};
+ const v=(r,f,k,fk)=>r[k]!=null?r[k]:f[fk||k]||0;
+ const rows=[['Kills',v(rA,fA,'kills'),v(rB,fB,'kills'),fmtN],['Deaths',v(rA,fA,'deaths'),v(rB,fB,'deaths'),fmtN,true],['Assists',v(rA,fA,'assists'),v(rB,fB,'assists'),fmtN],
+  ['Souls',v(rA,fA,'net'),v(rB,fB,'net'),fmtN],['Hero damage',v(rA,fA,'hero_dmg'),v(rB,fB,'hero_dmg'),fmtK],['Objective damage',rA.obj_dmg||0,rB.obj_dmg||0,fmtK],
+  ['Healing',v(rA,fA,'hero_heal'),v(rB,fB,'hero_heal'),fmtK],['Last hits',v(rA,fA,'last_hits'),v(rB,fB,'last_hits'),fmtN],['Level',v(rA,fA,'level'),v(rB,fB,'level'),fmtN],
+  ['Time dead',metrics[A.slot].deadS,metrics[B.slot].deadS,fmtT,true]];
+ const bar=([l,a,b,f,low])=>{const tot=a+b||1,wa=low?b>=a:a>=b,wb=low?a>=b:b>=a;return `<div class="vs-row"><span class="num${wa&&a!==b?' win':''}" style="--c:${C[A.team]}">${f(a)}</span><div class="vs-mid"><small>${l}</small><div class="vs-bar"><i style="width:${a/tot*100}%;background:${C[A.team]}"></i><i style="width:${b/tot*100}%;background:${C[B.team]}"></i></div></div><span class="num${wb&&a!==b?' win':''}" style="--c:${C[B.team]}">${f(b)}</span></div>`};
+ const kAB=M.deaths.filter(e=>e.killer===A.slot&&e.victim===B.slot).length,kBA=M.deaths.filter(e=>e.killer===B.slot&&e.victim===A.slot).length;
+ const dAB=(D.mat[A.slot]||{})[B.slot]||0,dBA=(D.mat[B.slot]||{})[A.slot]||0,same=A.team===B.team;
+ const ts=[];for(let t=0;t<=DUR;t+=30)ts.push(t);
+ const chart=lines([{c:C[A.team],label:pname(A),pts:ts.map(t=>[t,netAt(A.slot,t)])},{c:same?'#e7e1f2':C[B.team],label:pname(B),pts:ts.map(t=>[t,netAt(B.slot,t)])}],{h:200});
+ const picks=P.filter(p=>p!==A).map(p=>`<button class="vs-pick${p===B?' on':''}" data-vs="${p.slot}" style="--c:${C[p.team]}" aria-pressed="${p===B}" title="${esc(pname(p))}"><img src="${icon(p)}" alt="${esc(pname(p))}"></button>`).join('');
+ return `<section class="card"><h2>Player vs player <small>pick a player on the map for the left side, and a rival here</small></h2>
+ <div class="vs-picks">${picks}</div>
+ <div class="vs-head"><div style="--c:${C[A.team]}">${who(A)}</div><b>vs</b><div style="--c:${C[B.team]}">${who(B)}</div></div>
+ ${rows.map(bar).join('')}
+ <p class="muted vs-note">The bigger number is lit up, except for deaths and time dead, where less is better.</p></section>
+ <div class="row2"><section class="card"><h2>Head to head</h2>${same?`<p class="muted">Both play for ${TN[A.team]}, so they never fought each other.</p>`:`
+  <div class="vs-h2h"><div><b style="color:${C[A.team]}">${kAB}</b><span>times ${esc(pname(A))} killed ${esc(pname(B))}</span></div><div><b style="color:${C[B.team]}">${kBA}</b><span>times ${esc(pname(B))} killed ${esc(pname(A))}</span></div>
+  <div><b style="color:${C[A.team]}">${fmtK(dAB)}</b><span>damage ${esc(pname(A))} did to ${esc(pname(B))}</span></div><div><b style="color:${C[B.team]}">${fmtK(dBA)}</b><span>damage ${esc(pname(B))} did to ${esc(pname(A))}</span></div></div>`}</section>
+ <section class="card"><h2>Souls over the match</h2>${chart}</section></div>`}
+// ---------- career: one player's rank and record, fetched only when this tab is opened ----------
+// Uses the provider's per-player endpoints (match history, rank) and its rank, season and patch lists.
+const CAR={},CARG={};
+function careerLoad(acc){if(CAR[acc])return CAR[acc];
+ const j=u=>fetch(API+u).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
+ if(!CARG.p)CARG.p=Promise.all([j('/assets/ranks').catch(()=>[]),j('/assets/ranked-seasons').catch(()=>[]),fetch(API.replace(/\/v1$/,'')+'/v2/patches').then(r=>r.ok?r.json():[]).catch(()=>[])]).catch(()=>[[],[],[]]);
+ return CAR[acc]=Promise.all([j('/players/'+acc+'/match-history'),j('/players/'+acc+'/rank').catch(()=>null),CARG.p]).then(([mh,rank,[ranks,seasons,patches]])=>({mh:mh||[],rank,ranks,seasons,patches}))}
+const badgeName=(ranks,b)=>{if(!b)return 'Unranked';const r=ranks.find(x=>x.tier===Math.floor(b/10));return (r?r.name:'Tier '+Math.floor(b/10))+' '+(b%10)};
+const badgeImg=(ranks,b,cls)=>{const r=b&&ranks.find(x=>x.tier===Math.floor(b/10)),u=r&&r.images&&(r.images['small_subrank'+(b%10)+'_webp']||r.images.large_webp||r.images.large);return u?`<img class="${cls}" src="${esc(u)}" alt="">`:''};
+function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'all';
+ if(!A.account)return `<section class="card"><h2>Career</h2><p class="muted">This player hides their account, so there is no career to show.</p></section>`;
+ const key=A.account;if(!CAR[key]||!CAR[key].done){careerLoad(key).then(d=>{CAR[key].done=d;if(st.tab==='career'&&bySlot[st.sel].account===key)pane()},e=>{CAR[key].failed=String(e.message||e);if(st.tab==='career')pane()})}
+ if(CAR[key].failed){const f=CAR[key].failed;delete CAR[key];return `<section class="card"><h2>Career</h2><p class="muted">Couldn't load ${esc(pname(A))}'s history from deadlock-api.com (${esc(f)}). Open the tab again to retry.</p></section>`}
+ if(!CAR[key].done)return `<section class="card"><h2>Career <small>${esc(pname(A))}</small></h2><p class="muted">Loading match history and rank…</p></section>`;
+ const {mh,rank,ranks,seasons,patches}=CAR[key].done,now=Date.now()/1000;
+ const forum=(patches||[]).filter(x=>x.source==='forum').map(x=>Date.parse(x.pub_date)/1000).filter(Boolean).sort((a,b)=>b-a)[0];
+ let season=null;for(const s2 of seasons||[])for(const iv of s2.intervals||[])if(iv.start_timestamp<=now&&now<=iv.end_timestamp)season={name:s2.name,from:iv.start_timestamp};
+ const WIN=[['all','All time',0],['7','7 days',now-7*86400],['30','30 days',now-30*86400],['patch','This patch',forum],['season','This season',season&&season.from]];
+ const MODE=[['all','All modes',()=>true],['ranked','Ranked',m=>m.match_mode===4],['standard','Standard',m=>m.match_mode===1]];
+ const wsel=WIN.find(w=>w[0]===st.cw)||WIN[0],msel=MODE.find(m=>m[0]===st.cm)||MODE[0];
+ const list=mh.filter(m=>msel[2](m)&&(!wsel[2]||m.start_time>=wsel[2])).sort((a,b)=>a.start_time-b.start_time);
+ const won=m=>m.match_result===m.player_team,W=list.filter(won).length,Lc=list.length-W;
+ const avg=k=>list.length?list.reduce((a,m)=>a+(m[k]||0),0)/list.length:0;
+ // rank card
+ const b=rank&&rank.badge,lm=rank&&rank.last_match;
+ const rankCard=`<div class="cr-rank">${b?badgeImg(ranks,b,'cr-badge'):'<div class="cr-badge none"></div>'}<div><b>${esc(badgeName(ranks,b))}</b><span>${b&&lm?`after their last ranked match, ${new Date(lm.start_time*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}${lm.player_rank_desired_progress_change?` (${lm.player_rank_desired_progress_change>0?'+':''}${lm.player_rank_desired_progress_change} points)`:''}`:'No ranked result on record'}</span>${season?`<small>${esc(season.name)}</small>`:''}</div></div>`;
+ // rank progression over ranked games that carry a badge
+ const rk=mh.filter(m=>m.match_mode===4&&m.ranked_display_badge).sort((a,b)=>a.start_time-b.start_time).filter(m=>!wsel[2]||m.start_time>=wsel[2]);
+ let prog='<p class="muted">No ranked games with a rank in this time range.</p>';
+ if(rk.length>1){const Wd=520,h=200,top=14,bot=24,left=96,vals=rk.map(m=>m.ranked_display_badge),lo=Math.min(...vals),hi=Math.max(...vals),span=Math.max(1,hi-lo);
+  const xs=i=>left+i/(rk.length-1)*(Wd-left-10),ys=v=>top+(hi-v)/span*(h-top-bot);
+  const levels=[...new Set(vals)].sort((a,b)=>b-a),showL=levels.length>6?levels.filter((_,i)=>i%Math.ceil(levels.length/6)===0):levels;
+  prog=`<svg class="ch" viewBox="0 0 ${Wd} ${h}" role="img" aria-label="Rank over ranked games">${showL.map(v=>`<line x1="${left}" x2="${Wd-10}" y1="${ys(v)}" y2="${ys(v)}" class="g"/><text x="4" y="${ys(v)+4}">${esc(badgeName(ranks,v))}</text>`).join('')}
+   <path d="${rk.map((m,i)=>(i?'L':'M')+xs(i).toFixed(1)+' '+ys(m.ranked_display_badge).toFixed(1)).join('')}" class="ln" stroke="var(--ac)"/>${rk.map((m,i)=>`<circle cx="${xs(i).toFixed(1)}" cy="${ys(m.ranked_display_badge).toFixed(1)}" r="3" fill="${won(m)?'var(--win)':'var(--loss)'}"><title>${new Date(m.start_time*1000).toLocaleDateString('en-GB')} ${won(m)?'win':'loss'} · ${esc(badgeName(ranks,m.ranked_display_badge))}</title></circle>`).join('')}
+   <text x="${left}" y="${h-6}">${new Date(rk[0].start_time*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</text><text x="${Wd-10}" y="${h-6}" text-anchor="end">${new Date(rk[rk.length-1].start_time*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}</text></svg>`}
+ // wins minus losses over the filtered games
+ let run=0;const pts=list.map((m,i)=>[i,run+=won(m)?1:-1]);
+ let form='';if(list.length>1){const Wd=520,h=150,top=10,bot=10,lo=Math.min(0,...pts.map(p=>p[1])),hi=Math.max(0,...pts.map(p=>p[1])),span=Math.max(1,hi-lo),xs=i=>8+i/(list.length-1)*(Wd-16),ys=v=>top+(hi-v)/span*(h-top-bot);
+  form=`<svg class="ch" viewBox="0 0 ${Wd} ${h}" role="img" aria-label="Wins minus losses"><line x1="8" x2="${Wd-8}" y1="${ys(0)}" y2="${ys(0)}" class="z"/><path d="${pts.map(([i,v])=>(i?'L':'M')+xs(i).toFixed(1)+' '+ys(v).toFixed(1)).join('')}" class="ln" stroke="${run>=0?'var(--win)':'var(--loss)'}"/></svg>`}
+ const last=list.slice(-40);
+ const strip=`<div class="cr-strip">${last.map(m=>`<a href="?m=${m.match_id}&you=${encodeURIComponent(key)}" class="${won(m)?'w':'l'}" title="${new Date(m.start_time*1000).toLocaleDateString('en-GB')} · ${esc(H[m.hero_id]?H[m.hero_id].name:'Hero')} · ${m.player_kills}/${m.player_deaths}/${m.player_assists} · ${won(m)?'win':'loss'}"></a>`).join('')}</div>`;
+ const heroes={};for(const m of list){const o=heroes[m.hero_id]=heroes[m.hero_id]||{n:0,w:0};o.n++;if(won(m))o.w++}
+ const top=Object.entries(heroes).sort((a,b)=>b[1].n-a[1].n).slice(0,6);
+ const seg=(arr,cur,attr)=>`<div class="seg">${arr.map(([k,l,v])=>`<button data-${attr}="${k}" aria-pressed="${k===cur}" ${attr==='cw'&&k!=='all'&&!v?'disabled title="Not known from the data"':''}>${l}</button>`).join('')}</div>`;
+ return `<section class="card"><h2>Career <small>${esc(pname(A))} · from deadlock-api.com</small></h2>
+ <div class="cr-top">${rankCard}<div class="cr-rec"><b><span style="color:var(--win)">${W}</span> – <span style="color:var(--loss)">${Lc}</span></b><span>${list.length?Math.round(W/list.length*100)+'% wins over '+list.length+' games':'No games in this range'}</span></div>
+ <div class="cr-rec"><b>${avg('player_kills').toFixed(1)} / ${avg('player_deaths').toFixed(1)} / ${avg('player_assists').toFixed(1)}</b><span>average kills, deaths, assists</span></div></div>
+ <div class="cr-filters">${seg(MODE,msel[0],'cm')}${seg(WIN,wsel[0],'cw')}</div>
+ ${list.length?`<h3 class="cr-h">Last ${last.length} games <small>oldest to newest, click one to open it</small></h3>${strip}`:''}</section>
+ <div class="row2"><section class="card"><h2>Rank over time <small>ranked games${wsel[0]!=='all'?', '+wsel[1].toLowerCase():''}</small></h2>${prog}</section>
+ <section class="card"><h2>Wins minus losses <small>running total</small></h2>${form||'<p class="muted">Needs at least two games in this range.</p>'}</section></div>
+ <section class="card"><h2>Most played heroes <small>in this range</small></h2>${top.length?`<div class="cr-heroes">${top.map(([h,o])=>`<div>${H[h]&&H[h].icon?`<img src="${H[h].icon}" alt="">`:''}<b>${esc(H[h]?H[h].name:'Hero '+h)}</b><span>${o.n} games · ${Math.round(o.w/o.n*100)}% wins</span></div>`).join('')}</div>`:'<p class="muted">No games in this range.</p>'}</section>`}
 function abilitiesPane(){
  if(!HAS('abilities'))return missingCard('Abilities',NEED.abilities);
  const rows=(fam.items||[]).slice().sort((a,b)=>a.t-b.t);
@@ -156,7 +364,14 @@ function abilitiesPane(){
  return `<div class="row2">${[0,1].map(t=>`<section class="card"><h2 style="color:${C[t]}">${TN[t]} builds</h2>${P.filter(p=>p.team===t).map(p=>`<div class="muted" style="margin:0 0 6px"><b>${pname(p)}</b> · ${counts[p.slot]||0} purchases</div>`).join('')}</section>`).join('')}</div>
  <section class="card"><h2>Every purchase and upgrade</h2><p class="muted">What each player bought or upgraded, and when.${HAVE.casts?'':' Cast counts are a different family and this manifest does not carry them.'}</p>
  <table><thead><tr><th>Clock</th><th>Player</th><th>Item</th><th>How</th></tr></thead><tbody>${rows.map(r=>{const p=bySlot[r.slot],c=CAT[r.item];return `<tr><td class="num">${fmtT(r.t)}</td><td>${p?pname(p):'slot '+r.slot}</td><td>${c?esc(c.n):'#'+r.item}</td><td>${r.sell?'sold':(r.quickbuy?'quickbuy':'bought')}</td></tr>`}).join('')}</tbody></table></section>`}
-function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,players,fights:fightsPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
+function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
+ el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
+ el.querySelectorAll('button[data-cm]').forEach(b=>b.onclick=()=>{st.cm=b.dataset.cm;pane()});
+ el.querySelectorAll('button[data-cw]').forEach(b=>b.onclick=()=>{st.cw=b.dataset.cw;pane()});
+ el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
+ el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
+ el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
+ el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
  el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;draw()});
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));live()}
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
@@ -216,12 +431,89 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
  const aw=[['Lone wolf','most deaths while alone',p=>metrics[p.slot].alone],['Respawn enjoyer','most time spent dead',p=>metrics[p.slot].deadS],['Sharpshooter','best shot accuracy',p=>metrics[p.slot].acc||0],['Soul donor','lost the most souls to deaths',p=>metrics[p.slot].lost]];
  return `<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
  <section class="card"><h2>Everyone's verdict</h2>${P.map(p=>`<div class="verdict" style="--c:${C[p.team]}"><img src="${icon(p)}" alt=""><div><b>${pname(p)}</b> <span class="muted">${hname(p)} · ${TN[p.team]}</span><ul>${L(p)}</ul></div></div>`).join('')}</section>`}
+// ---------- map layers ----------
+// Replay families are written in a frame shifted from the map's; world = row - shift (the manifest carries the shift).
+const SH=(MF&&MF.doc&&MF.doc.shift)||[-1075.394,1075.188],plotX=x=>(x-SH[0]+R)/(2*R),plotY=y=>(R-(y-SH[1]))/(2*R);
+const LAYERS=[['towers','Towers',null],['troopers','Troopers','minions'],['camps','Camps','neutrals'],['zips','Ziplines','ziplines'],['fog','Fog of war','fow'],['idol','Idol','idol'],['rifts','Rifts','rifts'],['crates','Crates','crates'],['sinners',"Sinner's Sacrifice",'sinners']];
+st.layers=new Set((Q.get('layers')||'towers').split(',').filter(Boolean));
+const LD={ready:false};
+// Structures: the map asset gives the spots (its own frame sits 5% off ours on both axes); the match metadata says when each fell.
+const OBJID=k=>{const m=/^(tier1|tier2)_(\d)$/.exec(k);return m?(m[1]==='tier1'?+m[2]:+m[2]+4):k==='titan'?9:k==='core'?0:null};
+const towers=Object.entries(ctx.OP).map(([key,pos])=>{const m=/^team(\d)_(.+)$/.exec(key);if(!m)return null;const team=+m[1],id=OBJID(m[2]),o=ctx.OBJ.find(o=>o.team===team&&o.team_objective_id===id);
+ return{team,id,tier:m[2].startsWith('tier1')?1:m[2].startsWith('tier2')?2:m[2]==='titan'?3:4,x:pos.left_relative+.05,y:pos.top_relative+.05,dead:o&&o.destroyed_time_s>0?o.destroyed_time_s:Infinity}}).filter(o=>o&&o.tier<4);
+function loadLayers(){const want=LAYERS.map(l=>l[2]).filter(f=>f&&HAVE[f]);if(!want.length){LD.ready=true;layerUI();return}
+ PSQ.getFamilies(MF,M.mid,want).then(g=>{
+  if(g.minions){const by=LD.troop=new Array(DUR+2);for(const r of g.minions){const t=r.t|0;if(t>DUR+1)continue;(by[t]=by[t]||[]).push(plotX(r.x),plotY(r.y),r.team)}}
+  if(g.neutrals){const by=LD.camps={};for(const r of g.neutrals){if(r.x==null)continue;(by[r.b]=by[r.b]||[]).push(plotX(r.x),plotY(r.y))}}
+  if(g.ziplines){const by={};for(const r of g.ziplines)(by[r.node]=by[r.node]||[]).push(r);LD.zip=Object.values(by).map(a=>a.sort((p,q)=>p.t-q.t))}
+  if(g.fow){LD.seen=new Set(g.fow.map(r=>r.hero*100000+r.t))}
+  worldLoad(g);
+  LD.ready=true;layerUI();draw();if(st.tab==='teams'||st.tab==='objectives')pane()}).catch(e=>{console.warn('map layers',e);LD.ready=true;LD.failed=true;layerUI()})}
+function layerUI(){const box=$('layers');
+ box.innerHTML=LAYERS.map(([k,l,f])=>{const miss=f&&!HAVE[f],wait=f&&!miss&&!LD.ready,why=miss?`Needs the replay's ${f} data, which this match doesn't have`:wait?'Loading…':'';
+  return `<button class="chip" data-l="${k}" aria-pressed="${st.layers.has(k)&&!miss}" ${miss||wait?'disabled':''} title="${why}">${l}</button>`}).join('')+
+ `<span class="lay-pre"><button class="chip ghost" data-p="clean">Clean</button><button class="chip ghost" data-p="all">Everything</button></span>`+
+ (st.layers.has('fog')&&LD.seen?'<p class="lay-note">Faded heroes are hidden from the other team at that moment.</p>':'')}
+$('layers').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;
+ if(b.dataset.p)st.layers=new Set(b.dataset.p==='all'?LAYERS.filter(l=>!l[2]||HAVE[l[2]]).map(l=>l[0]):[]);
+ else st.layers.has(b.dataset.l)?st.layers.delete(b.dataset.l):st.layers.add(b.dataset.l);layerUI();draw()};
+function zipAt(a,t){let lo=0,hi=a.length-1,f=-1;while(lo<=hi){const m=(lo+hi)>>1;if(a[m].t<=t){f=m;lo=m+1}else hi=m-1}return f<0?null:a[f]}
+function drawLayers(t,W,k){const L=st.layers;
+ if(L.has('zips')&&LD.zip){cx.globalAlpha=.5;for(const a of LD.zip){const r=zipAt(a,t);if(!r)continue;cx.fillStyle=C[r.team]||'#aaa';cx.fillRect(plotX(r.x)*W-1.5*k,plotY(r.y)*W-1.5*k,3*k,3*k)}}
+ if(L.has('camps')&&LD.camps){const c=LD.camps[Math.floor(t/60)]||[];cx.globalAlpha=.85;cx.fillStyle='#d9c99a';cx.strokeStyle='#0009';cx.lineWidth=1.5*k;
+  for(let i=0;i<c.length;i+=2){const X=c[i]*W,Y=c[i+1]*W,r=5*k;cx.beginPath();cx.moveTo(X,Y-r);cx.lineTo(X+r,Y);cx.lineTo(X,Y+r);cx.lineTo(X-r,Y);cx.closePath();cx.fill();cx.stroke()}}
+ if(L.has('troopers')&&LD.troop){const a=LD.troop[t]||[];cx.globalAlpha=.8;for(let i=0;i<a.length;i+=3){cx.fillStyle=C[a[i+2]]||'#aaa';cx.beginPath();cx.arc(a[i]*W,a[i+1]*W,2.6*k,0,7);cx.fill()}}
+ drawWorld(t,W,k,L);
+ if(L.has('towers'))for(const o of towers){const X=o.x*W,Y=o.y*W,r=(o.tier===1?6:o.tier===2?8:o.tier===3?10:12)*k,down=t>=o.dead;
+  cx.globalAlpha=down?.5:1;cx.lineWidth=2*k;cx.beginPath();if(o.tier>=3){cx.moveTo(X,Y-r);cx.lineTo(X+r,Y);cx.lineTo(X,Y+r);cx.lineTo(X-r,Y);cx.closePath()}else cx.rect(X-r,Y-r,2*r,2*r);
+  if(down){cx.strokeStyle='#8a8494';cx.stroke();cx.beginPath();cx.moveTo(X-r*.6,Y-r*.6);cx.lineTo(X+r*.6,Y+r*.6);cx.moveTo(X+r*.6,Y-r*.6);cx.lineTo(X-r*.6,Y+r*.6);cx.stroke()}
+  else{cx.fillStyle=C[o.team];cx.strokeStyle='#000c';cx.fill();cx.stroke()}
+  if(down&&t-o.dead<20){cx.globalAlpha=1-(t-o.dead)/20;cx.strokeStyle=C[o.team];cx.lineWidth=3*k;cx.beginPath();cx.arc(X,Y,r+6*k+(t-o.dead)*1.5*k,0,7);cx.stroke()}}
+ cx.globalAlpha=1}
+// ---------- Idol, Rifts, crates, Sinner's Sacrifice (our own helper's families) ----------
+const byHero=h=>P.find(p=>p.hero===h);
+function worldLoad(g){const W=LD.wev=[];
+ if(g.idol){const by=LD.idol=[];for(const r of g.idol){if(r.x==null)continue;by[r.t]=r;if(r.state===2){const p=byHero(r.hero);W.push({t:r.t,kind:'idol',taker:r.team,p})}}}
+ if(g.rifts){const by=LD.rift=[],runs={};for(const r of g.rifts){by[r.t]=r;(runs[r.num]=runs[r.num]||[]).push(r)}
+  LD.riftOpen={};
+  for(const a of Object.values(runs)){a.sort((x,y)=>x.t-y.t);let open=a.find(r=>r.state===1),contested=false,cap=null;if(open)LD.riftOpen[a[0].num]=open.t;
+   for(const r of a){if(r.state!==1)continue;if(r.team===2)contested=true;else if(contested&&!cap)cap=r}
+   if(cap)W.push({t:cap.t,kind:'rift',taker:cap.team,num:a[0].num,opened:open&&open.t});
+   else if(open)W.push({t:a[a.length-1].t,kind:'rift',taker:null,num:a[0].num,opened:open.t})}}
+ if(g.crates)LD.crates=g.crates.filter(r=>r.x!=null).map(r=>({x:plotX(r.x),y:plotY(r.y),born:r.born,end:r.broke!=null?r.broke:r.gone!=null?r.gone:Infinity,broke:r.broke}));
+ if(g.sinners){const by={};for(const r of g.sinners)(by[r.id]=by[r.id]||[]).push(r);LD.sin=Object.values(by).map(a=>a.sort((p,q)=>p.t-q.t));
+  LD.sinEmptied=g.sinners.filter(r=>r.hp<=1&&r.state>=3).length}
+ W.sort((a,b)=>a.t-b.t)}
+const idolAt=t=>{const a=LD.idol;if(!a)return null;return a[t]||a[t-1]||null};
+function drawWorld(t,W,k,L){
+ if(L.has('crates')&&LD.crates){cx.lineWidth=1.2*k;for(const c of LD.crates){if(t<c.born)continue;const X=c.x*W,Y=c.y*W;
+   if(t<c.end){cx.globalAlpha=.9;cx.fillStyle='#b98a52';cx.strokeStyle='#000b';cx.fillRect(X-2.6*k,Y-2.6*k,5.2*k,5.2*k);cx.strokeRect(X-2.6*k,Y-2.6*k,5.2*k,5.2*k)}
+   else if(c.broke!=null&&t-c.broke<8){cx.globalAlpha=1-(t-c.broke)/8;cx.strokeStyle='#e0b47a';cx.lineWidth=1.6*k;const r=3*k+(t-c.broke)*k;cx.beginPath();cx.moveTo(X-r,Y-r);cx.lineTo(X+r,Y+r);cx.moveTo(X+r,Y-r);cx.lineTo(X-r,Y+r);cx.stroke()}}}
+ if(L.has('sinners')&&LD.sin){for(const a of LD.sin){const r=zipAt(a,t);if(!r||r.x==null)continue;const X=plotX(r.x)*W,Y=plotY(r.y)*W,R0=7.5*k,f=r.hp_max>0?Math.max(0,Math.min(1,r.hp/r.hp_max)):0,empty=r.hp<=1;
+   cx.globalAlpha=empty?.45:1;cx.fillStyle='#2a1838';cx.strokeStyle=empty?'#7d7287':'#c77dff';cx.lineWidth=1.8*k;cx.beginPath();for(let i=0;i<6;i++){const an=Math.PI/3*i-Math.PI/2;cx.lineTo(X+R0*Math.cos(an),Y+R0*Math.sin(an))}cx.closePath();cx.fill();cx.stroke();
+   if(!empty){cx.fillStyle='#c77dff';cx.beginPath();cx.moveTo(X,Y);cx.arc(X,Y,R0*.62,-Math.PI/2,-Math.PI/2+f*Math.PI*2);cx.closePath();cx.fill()}}}
+ if(L.has('rifts')&&LD.rift){const r=LD.rift[t];if(r&&r.x!=null){const X=plotX(r.x)*W,Y=plotY(r.y)*W,R0=40*k;
+   // A Rift is a zone, drawn big and see-through so it still reads under the heroes standing in it.
+   if(r.state===0){cx.globalAlpha=.85;cx.setLineDash([5*k,4*k]);cx.strokeStyle='#e8e2f0';cx.lineWidth=2*k;cx.beginPath();cx.arc(X,Y,R0,0,7);cx.stroke();cx.setLineDash([])}
+   else{cx.globalAlpha=.35;cx.fillStyle=r.team===2?'#e8e2f0':C[r.team];cx.beginPath();cx.arc(X,Y,R0,0,7);cx.fill();cx.globalAlpha=1;cx.strokeStyle=r.team===2?'#e8e2f0':C[r.team];cx.lineWidth=2*k;cx.stroke();
+    [r.p0,r.p1].forEach((p,i)=>{if(!p)return;cx.strokeStyle=C[i];cx.lineWidth=4*k;cx.beginPath();cx.arc(X,Y,R0+(i?9:4)*k,-Math.PI/2,-Math.PI/2+p*Math.PI*2);cx.stroke()})}
+   const op=LD.riftOpen&&LD.riftOpen[r.num],lab=r.state===0?(op!=null?'Rift opens in '+fmtT(Math.max(0,op-t)):'Rift soon'):r.team!==2?'Rift: '+TN[r.team]:'Rift';
+   cx.globalAlpha=1;cx.font=`700 ${Math.round(13*k)}px system-ui`;cx.textAlign="center";cx.textBaseline="bottom";cx.lineWidth=3*k;cx.strokeStyle='#000d';cx.strokeText(lab,X,Y-R0-12*k);cx.fillStyle='#f3eefa';cx.fillText(lab,X,Y-R0-12*k)}}
+ if(L.has('idol')&&LD.idol){const r=idolAt(t);if(r){let X=plotX(r.x)*W,Y=plotY(r.y)*W;
+   if(r.state===1){const p=byHero(r.hero);if(p){const[sx,sy]=lerpPos(p.slot,st.t);X=mapX(sx)/100*W;Y=mapY(sy)/100*W}}
+   const R0=(r.state===1?13:7)*k;cx.globalAlpha=1;
+   if(r.state===2){const age=st.t-r.t;cx.globalAlpha=Math.max(0,1-age/2);cx.strokeStyle='#ffd34d';cx.lineWidth=3*k;cx.beginPath();cx.arc(X,Y,R0+age*10*k,0,7);cx.stroke()}
+   else if(r.state===1){if(!byHero(r.hero)){cx.strokeStyle='#ffd34d';cx.lineWidth=2.5*k;cx.beginPath();cx.arc(X,Y,R0,0,7);cx.stroke()}}
+   else{cx.fillStyle='#ffd34d';cx.strokeStyle=r.team===2?'#000c':C[r.team];cx.lineWidth=2*k;cx.beginPath();for(let i=0;i<10;i++){const an=Math.PI/5*i-Math.PI/2,rr=i%2?R0*.45:R0;cx.lineTo(X+rr*Math.cos(an),Y+rr*Math.sin(an))}cx.closePath();cx.fill();cx.stroke()}}}
+ cx.globalAlpha=1}
+const seenBy=(p,t)=>!LD.seen||LD.seen.has(p.hero*100000+t);
 // ---------- map + timeline ----------
-function draw(){const t=Math.min(DUR,Math.floor(st.t)),W=cv.width;cx.clearRect(0,0,W,W);
- for(const p of P){const s=p.slot,tk=toks[s];tk.style.left=mapX(px(s,t))+'%';tk.style.top=mapY(py(s,t))+'%';tk.classList.toggle('dead',dead(s,t));tk.classList.toggle('sel',s===st.sel);
+function fitCanvas(){const dpr=window.devicePixelRatio||1,w=Math.round(mb.clientWidth*dpr);if(w>0&&cv.width!==w){cv.width=w;cv.height=w}}
+function draw(){fitCanvas();const t=Math.min(DUR,Math.floor(st.t)),W=cv.width,k=W/900;const ir=st.layers.has('idol')?idolAt(t):null,ic=ir&&ir.state===1?byHero(ir.hero):null,idolSlot=ic?ic.slot:-1;cx.clearRect(0,0,W,W);drawLayers(t,W,k);
+ for(const p of P){const s=p.slot,tk=toks[s],[sx0,sy0]=lerpPos(s,st.t);tk.style.left=mapX(sx0)+'%';tk.style.top=mapY(sy0)+'%';tk.classList.toggle('hid',st.layers.has('fog')&&!!LD.seen&&!seenBy(p,t));tk.classList.toggle('dead',dead(s,t));tk.classList.toggle('sel',s===st.sel);tk.classList.toggle('idol',idolSlot===s);
   if(st.trail==='off')continue;if(st.trail==='full'&&s!==st.sel)continue;const from=st.trail==='full'?0:Math.max(0,t-45),step=st.trail==='full'?4:1;let prev=null;
-  for(let q=from;q<=t;q+=step){const X=(px(s,q)+R)/(2*R)*W,Y=(R-py(s,q))/(2*R)*W;if(prev&&!dead(s,q)&&Math.hypot(X-prev[0],Y-prev[1])<1500/(2*R)*W*Math.max(1,step)){const age=st.trail==='full'?1:(q-from)/(t-from+1);cx.strokeStyle=C[p.team];cx.globalAlpha=(s===st.sel?.95:.55)*(st.trail==='full'?.9:age);cx.lineWidth=s===st.sel?5:3;cx.lineCap='round';cx.beginPath();cx.moveTo(prev[0],prev[1]);cx.lineTo(X,Y);cx.stroke()}prev=[X,Y]}}
- cx.globalAlpha=1;for(const e of M.deaths){if(e.t>t||t-e.t>25)continue;const v=bySlot[e.victim];if(!v)continue;cx.strokeStyle=C[v.team];cx.lineWidth=4;cx.globalAlpha=1-(t-e.t)/25;cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,24+(t-e.t),0,7);cx.stroke()}cx.globalAlpha=1;
+  for(let q=from;q<=t;q+=step){const X=(px(s,q)+R)/(2*R)*W,Y=(R-py(s,q))/(2*R)*W;if(prev&&!dead(s,q)&&Math.hypot(X-prev[0],Y-prev[1])<1500/(2*R)*W*Math.max(1,step)){const age=st.trail==='full'?1:(q-from)/(t-from+1);cx.strokeStyle=C[p.team];cx.globalAlpha=(s===st.sel?.95:.55)*(st.trail==='full'?.9:age);cx.lineWidth=(s===st.sel?5:3)*k;cx.lineCap='round';cx.beginPath();cx.moveTo(prev[0],prev[1]);cx.lineTo(X,Y);cx.stroke()}prev=[X,Y]}}
+ cx.globalAlpha=1;for(const e of M.deaths){if(e.t>t||t-e.t>25)continue;const v=bySlot[e.victim];if(!v)continue;cx.strokeStyle=C[v.team];cx.lineWidth=4*k;cx.globalAlpha=1-(t-e.t)/25;cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,(24+(t-e.t))*k,0,7);cx.stroke()}cx.globalAlpha=1;
  $('clock').innerHTML=fmtT(t)+' <small>/ '+fmtT(DUR)+'</small>';live();drawSc()}
 const sc=$('sc'),scc=$('scc'),sx=scc.getContext('2d'),lead=[];for(let t=0;t<=DUR;t+=10)lead.push(teamNet(0,t)-teamNet(1,t));
 function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(scc.width!==Math.round(r.width*dpr)){scc.width=Math.round(r.width*dpr);scc.height=Math.round(r.height*dpr)}const W=scc.width,Hh=scc.height,m=Hh/2;sx.clearRect(0,0,W,Hh);
@@ -231,12 +523,16 @@ function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio
  for(const sg of[1,-1]){sx.beginPath();sx.moveTo(0,m);lead.forEach((v,i)=>sx.lineTo(X(i*10),sg>0?Math.min(m,Y(v)):Math.max(m,Y(v))));sx.lineTo(W,m);sx.closePath();sx.fillStyle=(sg>0?C[0]:C[1])+'55';sx.fill()}
  sx.beginPath();lead.forEach((v,i)=>sx[i?'lineTo':'moveTo'](X(i*10),Y(v)));sx.strokeStyle='#fffc';sx.lineWidth=2*dpr;sx.stroke();
  for(const e of M.deaths){const k=bySlot[e.killer];if(!k)continue;sx.fillStyle=C[k.team];const x=X(e.t),up=k.team===0;sx.beginPath();sx.moveTo(x,up?8*dpr:Hh-8*dpr);sx.lineTo(x-3*dpr,up?15*dpr:Hh-15*dpr);sx.lineTo(x+3*dpr,up?15*dpr:Hh-15*dpr);sx.fill()}
+ for(const e of OBJEV0){const x=X(e.t),c=C[e.taker],r=4*dpr;sx.fillStyle=c;sx.strokeStyle='#000c';sx.lineWidth=1.5*dpr;sx.beginPath();if(e.kind==='mid')sx.arc(x,m,r,0,7);else sx.rect(x-r,m-r,2*r,2*r);sx.fill();sx.stroke()}
  sx.fillStyle='#fff';sx.fillRect(X(st.t)-1*dpr,0,2*dpr,Hh);sx.fillStyle='#c4bdd8';sx.font=`${11*dpr}px sans-serif`;for(let m2=0;m2<=DUR/60;m2+=5)sx.fillText(m2+':00',X(m2*60)+4*dpr,Hh-4*dpr);sx.fillText('Amber ahead in souls',4*dpr,13*dpr);sx.fillText('Sapphire ahead in souls',4*dpr,Hh-18*dpr)}
 function scrub(e){const r=sc.getBoundingClientRect();st.t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR));draw()}
 let drag=0;sc.onpointerdown=e=>{drag=1;sc.setPointerCapture(e.pointerId);scrub(e)};sc.onpointermove=e=>drag&&scrub(e);sc.onpointerup=()=>drag=0;
 let last=0;function loop(ts){if(st.play){const dt=Math.min(.1,(ts-last)/1000);st.t+=dt*st.spd;if(st.t>=DUR){st.t=DUR;st.play=false;$('play').textContent='▶'}draw()}last=ts;requestAnimationFrame(loop)}
+function bigMap(on){document.body.classList.toggle('mapbig',on);$('grow').setAttribute('aria-pressed',on);$('grow').setAttribute('aria-label',on?'Close the big map':'Open the map big');$('grow').title=on?'Close (Esc)':'Bigger map (M)';draw()}
+$('grow').onclick=()=>bigMap(!document.body.classList.contains('mapbig'));
+addEventListener('keydown',e=>{if(e.target.closest&&e.target.closest('input,textarea'))return;if(e.key==='Escape'&&document.body.classList.contains('mapbig'))bigMap(false);else if((e.key==='m'||e.key==='M')&&!e.ctrlKey&&!e.metaKey)bigMap(!document.body.classList.contains('mapbig'));else if(e.key===' '&&document.body.classList.contains('mapbig')){e.preventDefault();$('play').click()}});
 $('play').onclick=()=>{if(st.t>=DUR-1)st.t=0;st.play=!st.play;$('play').textContent=st.play?'❚❚':'▶'};
 if(Q.get('t'))st.t=+Q.get('t')*60;if(Q.get('trail'))st.trail=Q.get('trail');for(const b of $('trail').children)b.setAttribute('aria-pressed',b.dataset.v===st.trail);
-const win=M.result.find(r=>r.win==1);$('mi').textContent=`Match ${M.mid} · ${fmtT(DUR)} · ${win?TN[win.team]+' won':''} ${M.result.map(r=>r.score).join(' – ')}`;
-addEventListener('resize',draw);selcard();pane();document.title='2DPS:MATCH '+M.mid;$('map').src=ctx.mapUrl;$('close').onclick=()=>{document.title='2DPS:CLOSE'};requestAnimationFrame(t=>{last=t;draw();requestAnimationFrame(loop)});
+const win=M.result.find(r=>r.win==1);$('mi').textContent=`Match ${M.mid} · ${fmtT(DUR)} · ${win?TN[win.team]+' won':''} ${M.result.map(r=>r.score).join(' – ')}${MF&&MF.source?' · replay data from '+({companion:'your companion',box:'the shared box',archive:'the public archive'}[MF.source]||MF.source):''}`;
+addEventListener('resize',draw);selcard();pane();document.title='2DPS:MATCH '+M.mid;$('map').src=ctx.mapUrl;$('close').onclick=()=>{document.title='2DPS:CLOSE'};layerUI();if(Q.get('map')==='big')bigMap(true);setTimeout(loadLayers,50);requestAnimationFrame(t=>{last=t;draw();requestAnimationFrame(loop)});
 })();
