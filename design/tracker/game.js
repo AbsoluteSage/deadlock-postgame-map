@@ -365,7 +365,17 @@ const CAR={},CARG={};
 function careerLoad(acc){if(CAR[acc])return CAR[acc];
  const j=u=>fetch(API+u).then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
  if(!CARG.p)CARG.p=Promise.all([j('/assets/ranks').catch(()=>[]),j('/assets/ranked-seasons').catch(()=>[]),fetch(API.replace(/\/v1$/,'')+'/v2/patches').then(r=>r.ok?r.json():[]).catch(()=>[])]).catch(()=>[[],[],[]]);
- return CAR[acc]=Promise.all([j('/players/'+acc+'/match-history'),j('/players/'+acc+'/rank').catch(()=>null),CARG.p]).then(([mh,rank,[ranks,seasons,patches]])=>({mh:mh||[],rank,ranks,seasons,patches}))}
+ if(!CARG.d)CARG.d=j('/players/rank/distribution').catch(()=>[]);
+ return CAR[acc]=Promise.all([j('/players/'+acc+'/match-history'),j('/players/'+acc+'/rank').catch(()=>null),CARG.p,CARG.d,j('/players/hero-stats?account_ids='+acc).catch(()=>[]),j('/players/'+acc+'/mate-stats').catch(()=>[])]).then(async([mh,rank,[ranks,seasons,patches],dist,hs,mates])=>{
+  const out={mh:mh||[],rank,ranks,seasons,patches,dist:dist||[],hs:hs||[],mates:(mates||[]).filter(x=>x.mate_id!==Number(acc)).sort((a,b)=>b.matches_played-a.matches_played).slice(0,6),tier:null,tierPrev:null,names:{}};
+  // average players at the same rank tier: last 30 days, and the 30 days before (for stronger/weaker heroes)
+  const b=rank&&rank.badge;
+  if(b){const lo=Math.floor(b/10)*10,hi=lo+9,now=Math.floor(Date.now()/1000),q=`/analytics/hero-stats?bucket=avg_badge&min_average_badge=${lo}&max_average_badge=${hi}`;
+   const byHero=a=>{const o={};(a||[]).forEach(r=>{const h=o[r.hero_id]=o[r.hero_id]||{n:0,w:0,k:0,d:0,a:0,sh:0,sm:0};h.n+=r.matches;h.w+=r.wins;h.k+=r.total_kills;h.d+=r.total_deaths;h.a+=r.total_assists;h.sh+=r.total_shots_hit||0;h.sm+=r.total_shots_missed||0});return o};
+   const [t1,t0]=await Promise.all([j(q+'&min_unix_timestamp='+(now-30*86400)).catch(()=>null),j(q+'&min_unix_timestamp='+(now-60*86400)+'&max_unix_timestamp='+(now-30*86400)).catch(()=>null)]);
+   out.tier=t1&&byHero(t1);out.tierPrev=t0&&byHero(t0)}
+  if(out.mates.length)try{(await j('/players/steam?account_ids='+out.mates.map(x=>x.mate_id).join(','))).forEach(x=>{out.names[x.account_id]=x.personaname;out.av=out.av||{};out.av[x.account_id]=x.avatar})}catch(e){}
+  return out})}
 const badgeName=(ranks,b)=>{if(!b)return 'Unranked';const r=ranks.find(x=>x.tier===Math.floor(b/10));return (r?r.name:'Tier '+Math.floor(b/10))+' '+(b%10)};
 const badgeImg=(ranks,b,cls)=>{const r=b&&ranks.find(x=>x.tier===Math.floor(b/10)),u=r&&r.images&&(r.images['small_subrank'+(b%10)+'_webp']||r.images.large_webp||r.images.large);return u?`<img class="${cls}" src="${esc(u)}" alt="">`:''};
 function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'all';
@@ -373,7 +383,7 @@ function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'al
  const key=A.account;if(!CAR[key]||!CAR[key].done){careerLoad(key).then(d=>{CAR[key].done=d;if(st.tab==='career'&&bySlot[st.sel].account===key)pane()},e=>{CAR[key].failed=String(e.message||e);if(st.tab==='career')pane()})}
  if(CAR[key].failed){const f=CAR[key].failed;delete CAR[key];return `<section class="card"><h2>Career</h2><p class="muted">Couldn't load ${esc(pname(A))}'s history from deadlock-api.com (${esc(f)}). Open the tab again to retry.</p></section>`}
  if(!CAR[key].done)return `<section class="card"><h2>Career <small>${esc(pname(A))}</small></h2><p class="muted">Loading match history and rank…</p></section>`;
- const {mh,rank,ranks,seasons,patches}=CAR[key].done,now=Date.now()/1000;
+ const {mh,rank,ranks,seasons,patches,dist,hs,mates,tier,tierPrev,names,av}=CAR[key].done,now=Date.now()/1000;
  const forum=(patches||[]).filter(x=>x.source==='forum').map(x=>Date.parse(x.pub_date)/1000).filter(Boolean).sort((a,b)=>b-a)[0];
  let season=null;for(const s2 of seasons||[])for(const iv of s2.intervals||[])if(iv.start_timestamp<=now&&now<=iv.end_timestamp)season={name:s2.name,from:iv.start_timestamp};
  const WIN=[['all','All time',0],['7','7 days',now-7*86400],['30','30 days',now-30*86400],['patch','This patch',forum],['season','This season',season&&season.from]];
@@ -384,7 +394,7 @@ function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'al
  const avg=k=>list.length?list.reduce((a,m)=>a+(m[k]||0),0)/list.length:0;
  // rank card
  const b=rank&&rank.badge,lm=rank&&rank.last_match;
- const rankCard=`<div class="cr-rank">${b?badgeImg(ranks,b,'cr-badge'):'<div class="cr-badge none"></div>'}<div><b>${esc(badgeName(ranks,b))}</b><span>${b&&lm?`after their last ranked match, ${new Date(lm.start_time*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}${lm.player_rank_desired_progress_change?` (${lm.player_rank_desired_progress_change>0?'+':''}${lm.player_rank_desired_progress_change} points)`:''}`:'No ranked result on record'}</span>${season?`<small>${esc(season.name)}</small>`:''}</div></div>`;
+ const rankCard=`<div class="cr-rank">${b?badgeImg(ranks,b,'cr-badge'):'<div class="cr-badge none"></div>'}<div><b>${esc(badgeName(ranks,b))}</b><span>${b&&lm?`after their last ranked match, ${new Date(lm.start_time*1000).toLocaleDateString('en-GB',{day:'numeric',month:'short'})}${lm.player_rank_desired_progress_change?` (${lm.player_rank_desired_progress_change>0?'+':''}${lm.player_rank_desired_progress_change} points)`:''}`:'No ranked result on record'}</span>${season?`<small>${esc(season.name)}</small>`:''}${lm&&lm.player_rank_final_flat_progress!=null?`<small>${lm.player_rank_final_flat_progress.toLocaleString('en-GB')} rank points</small>`:''}</div></div>`;
  // rank progression over ranked games that carry a badge
  const rk=mh.filter(m=>m.match_mode===4&&m.ranked_display_badge).sort((a,b)=>a.start_time-b.start_time).filter(m=>!wsel[2]||m.start_time>=wsel[2]);
  let prog='<p class="muted">No ranked games with a rank in this time range.</p>';
@@ -403,13 +413,43 @@ function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'al
  const heroes={};for(const m of list){const o=heroes[m.hero_id]=heroes[m.hero_id]||{n:0,w:0};o.n++;if(won(m))o.w++}
  const top=Object.entries(heroes).sort((a,b)=>b[1].n-a[1].n).slice(0,6);
  const seg=(arr,cur,attr)=>`<div class="seg">${arr.map(([k,l,v])=>`<button data-${attr}="${k}" aria-pressed="${k===cur}" ${attr==='cw'&&k!=='all'&&!v?'disabled title="Not known from the data"':''}>${l}</button>`).join('')}</div>`;
+ // you beat X% of ranked players (share of players below this badge, same badge counts half)
+ let beat='';if(b&&dist.length){const tot=dist.reduce((a,x)=>a+x.players,0),below=dist.filter(x=>x.badge<b).reduce((a,x)=>a+x.players,0),same=(dist.find(x=>x.badge===b)||{}).players||0;
+  if(tot)beat=`<div class="cr-rec"><b>${Math.round((below+same/2)/tot*100)}%</b><span>of ranked players are below ${esc(pname(A))}</span></div>`}
+ // rank points won or lost per ranked match
+ const rd=mh.filter(m=>m.match_mode===4&&m.ranked_delta!=null&&(!wsel[2]||m.start_time>=wsel[2])).sort((a,b)=>a.start_time-b.start_time).slice(-30);
+ let delta='<p class="muted">No ranked games with a rank change in this time range.</p>';
+ if(rd.length){const Wd=520,h=170,mx=Math.max(1,...rd.map(m=>Math.abs(m.ranked_delta))),mid=h/2,bw=Math.min(22,(Wd-16)/rd.length-2),tot=rd.reduce((a,m)=>a+m.ranked_delta,0);
+  delta=`<p class="muted" style="margin:0 0 6px"><b style="color:${tot>=0?'var(--win)':'var(--loss)'}">${tot>0?'+':''}${tot}</b> points over the last ${rd.length} ranked games</p><svg class="ch" viewBox="0 0 ${Wd} ${h}" role="img" aria-label="Rank points per ranked match"><line x1="8" x2="${Wd-8}" y1="${mid}" y2="${mid}" class="z"/>${rd.map((m,i)=>{const x=8+i*((Wd-16)/rd.length),hh=Math.abs(m.ranked_delta)/mx*(mid-6);return `<a href="?m=${m.match_id}&you=${encodeURIComponent(key)}"><rect x="${x.toFixed(1)}" y="${(m.ranked_delta>=0?mid-hh:mid).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1,hh).toFixed(1)}" rx="2" fill="${m.ranked_delta>=0?'var(--win)':'var(--loss)'}"><title>${new Date(m.start_time*1000).toLocaleDateString('en-GB')} · ${esc(H[m.hero_id]?H[m.hero_id].name:'Hero')} · ${m.ranked_delta>0?'+':''}${m.ranked_delta} points</title></rect></a>`}).join('')}</svg>`}
+ // against the average player at the same rank tier, hero for hero
+ let cmp='<p class="muted">Needs a ranked badge and the player\'s hero stats.</p>';
+ const mine=(hs||[]).filter(x=>x.matches_played>=3&&tier&&tier[x.hero_id]&&tier[x.hero_id].n>=50);
+ if(mine.length&&b){const sum=f=>mine.reduce((a,x)=>a+f(x),0),M=sum(x=>x.matches_played);
+  const my={win:sum(x=>x.wins)/M*100,k:sum(x=>x.kills)/M,d:sum(x=>x.deaths)/M,a:sum(x=>x.assists)/M,acc:sum(x=>x.accuracy*x.matches_played)/M*100};
+  const ex=f=>sum(x=>f(tier[x.hero_id])*x.matches_played)/M;
+  const av={win:ex(t=>t.w/t.n*100),k:ex(t=>t.k/t.n),d:ex(t=>t.d/t.n),a:ex(t=>t.a/t.n),acc:ex(t=>t.sh+t.sm?t.sh/(t.sh+t.sm)*100:NaN)};
+  const kda=o=>(o.k+o.a)/Math.max(1,o.d);my.kda=kda(my);av.kda=kda(av);
+  const row=(l,k,fmt,good)=>{const d=my[k]-av[k],ok=isNaN(d)?null:(good>0?d>=0:d<=0);return `<tr><td>${l}</td><td class="num">${fmt(my[k])}</td><td class="num">${isNaN(av[k])?'–':fmt(av[k])}</td><td class="num" style="color:${ok==null?'inherit':ok?'var(--win)':'var(--loss)'}">${isNaN(d)?'–':(d>0?'+':'')+fmt(d)}</td></tr>`};
+  const f1=v=>v.toFixed(1),f0=v=>Math.round(v)+'%';
+  cmp=`<table><thead><tr><th></th><th class="num">${esc(pname(A))}</th><th class="num">Rank average</th><th class="num">Gap</th></tr></thead><tbody>${row('Win rate','win',f0,1)}${row('KDA','kda',v=>v.toFixed(2),1)}${row('Kills per game','k',f1,1)}${row('Deaths per game','d',f1,-1)}${row('Assists per game','a',f1,1)}${isNaN(av.acc)?'':row('Shot accuracy','acc',f0,1)}</tbody></table><p class="muted" style="margin:8px 0 0">Same heroes, same games played, against everyone averaging ${esc(badgeName(ranks,Math.floor(b/10)*10+1).replace(/ \d$/,''))} over the last 30 days. Based on ${M} games.</p>`}
+ // teammates
+ const mt=mates.length?`<div class="cr-heroes">${mates.map(x=>`<div>${av&&av[x.mate_id]&&/^https:\/\/avatars\.steamstatic\.com\//.test(av[x.mate_id])?`<img src="${esc(av[x.mate_id])}" alt="">`:'<span class="cr-av"></span>'}<b>${esc(names[x.mate_id]||'Player '+x.mate_id)}</b><span>${x.matches_played} games together · ${Math.round(x.wins/x.matches_played*100)}% wins</span></div>`).join('')}</div>`:'<p class="muted">No teammates on record.</p>';
+ // heroes getting stronger or weaker at this rank (win rate, last 30 days vs the 30 before)
+ let trend='<p class="muted">Needs a ranked badge and enough games.</p>';
+ if(tier&&tierPrev){const rows=(hs||[]).slice().sort((a,b2)=>b2.matches_played-a.matches_played).slice(0,6).map(x=>{const n=tier[x.hero_id],o=tierPrev[x.hero_id];if(!n||!o||n.n<100||o.n<100)return '';const a=n.w/n.n*100,p=o.w/o.n*100,d=a-p,cls=d>=1?'up':d<=-1?'dn':'';
+   return `<div class="cr-tr ${cls}">${H[x.hero_id]&&H[x.hero_id].icon?`<img src="${H[x.hero_id].icon}" alt="">`:''}<b>${esc(H[x.hero_id]?H[x.hero_id].name:'Hero '+x.hero_id)}</b><span>${a.toFixed(1)}% wins at this rank <i>${d>=1?'▲':d<=-1?'▼':'●'} ${d>0?'+':''}${d.toFixed(1)}</i></span></div>`}).join('');
+  if(rows)trend=`<div class="cr-heroes">${rows}</div><p class="muted" style="margin:8px 0 0">Win rate of everyone at this rank tier on the player's most played heroes, last 30 days compared with the 30 before.</p>`}
  return `<section class="card"><h2>Career <small>${esc(pname(A))} · from deadlock-api.com</small></h2>
- <div class="cr-top">${rankCard}<div class="cr-rec"><b><span style="color:var(--win)">${W}</span> – <span style="color:var(--loss)">${Lc}</span></b><span>${list.length?Math.round(W/list.length*100)+'% wins over '+list.length+' games':'No games in this range'}</span></div>
+ <div class="cr-top">${rankCard}${beat}<div class="cr-rec"><b><span style="color:var(--win)">${W}</span> – <span style="color:var(--loss)">${Lc}</span></b><span>${list.length?Math.round(W/list.length*100)+'% wins over '+list.length+' games':'No games in this range'}</span></div>
  <div class="cr-rec"><b>${avg('player_kills').toFixed(1)} / ${avg('player_deaths').toFixed(1)} / ${avg('player_assists').toFixed(1)}</b><span>average kills, deaths, assists</span></div></div>
  <div class="cr-filters">${seg(MODE,msel[0],'cm')}${seg(WIN,wsel[0],'cw')}</div>
  ${list.length?`<h3 class="cr-h">Last ${last.length} games <small>oldest to newest, click one to open it</small></h3>${strip}`:''}</section>
  <div class="row2"><section class="card"><h2>Rank over time <small>ranked games${wsel[0]!=='all'?', '+wsel[1].toLowerCase():''}</small></h2>${prog}</section>
  <section class="card"><h2>Wins minus losses <small>running total</small></h2>${form||'<p class="muted">Needs at least two games in this range.</p>'}</section></div>
+ <div class="row2"><section class="card"><h2>Rank points per game <small>ranked, newest on the right</small></h2>${delta}</section>
+ <section class="card"><h2>Against the average at this rank</h2>${cmp}</section></div>
+ <div class="row2"><section class="card"><h2>Most played teammates</h2>${mt}</section>
+ <section class="card"><h2>Heroes getting stronger or weaker</h2>${trend}</section></div>
  <section class="card"><h2>Most played heroes <small>in this range</small></h2>${top.length?`<div class="cr-heroes">${top.map(([h,o])=>`<div>${H[h]&&H[h].icon?`<img src="${H[h].icon}" alt="">`:''}<b>${esc(H[h]?H[h].name:'Hero '+h)}</b><span>${o.n} games · ${Math.round(o.w/o.n*100)}% wins</span></div>`).join('')}</div>`:'<p class="muted">No games in this range.</p>'}</section>`}
 function abilitiesPane(){
  if(!HAS('abilities'))return missingCard('Abilities',NEED.abilities);
