@@ -260,3 +260,8 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .sctip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);background:#0b0716;border:1px solid #fff4;border-radius:6px;padding:2px 7px;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3}
 
 .wc-svg{display:block;margin-top:6px}.wc-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0 0}.wc-foot b{font-size:16px}
+
+.tok.dim{opacity:.3}
+.fbox{display:flex;flex-direction:column;gap:6px;background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.fbox small{font-size:12px}.fb-btn{align-self:flex-start}
+.fb-notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.fb-notes button{width:100%;text-align:left;background:var(--p2);border:0;border-left:3px solid var(--mute);border-radius:6px;color:var(--tx);padding:5px 8px;font:inherit;font-size:13px;cursor:pointer}.fb-notes button.bad{border-color:var(--loss)}.fb-notes button.good{border-color:var(--win)}.fb-notes span{font-weight:700;margin-right:6px}.fb-kda b{font-size:17px}
+body.mapbig .fbox{display:none}
