@@ -667,10 +667,51 @@ function replayInsights(p){const R=replayData();if(!R.ok)return[];const out=[],s
   if(!c.bought.length)out.push({tone:'bad',src:'inferred',w:3.4,head:'No counter-buy',text:`Played against ${esc(hname(c.en))} (${esc(pname(c.en))}), who got ${c.k} kills on your team. Nobody on your team bought ${joinOr(c.items)}, the usual answers to ${c.why}.`,short:`no counter to ${hname(c.en)}`});
   else out.push({tone:'good',src:'inferred',w:1.4,head:'Countered '+esc(hname(c.en)),text:`${esc(hname(c.en))} got ${c.k} kills on your team, but ${c.bought.map(([n,sl])=>n+' ('+sl.map(x=>esc(pname(bySlot[x]))).join(', ')+')').join(' and ')} ${c.bought.length>1?'were':'was'} bought as an answer.`,short:`countered ${hname(c.en)}`})});
  return out.sort((a,b)=>b.w-a.w)}
-const SRCTAG={seen:'seen in the replay',inferred:'inferred'};
-const tagHtml=x=>`<em class="rtag ${x.src}" title="${x.src==='seen'?'The replay or the game stats record this directly.':'My reading of the data, not recorded directly.'}">${SRCTAG[x.src]}</em>`;
+const SRCTAG={seen:'seen in the replay',inferred:'inferred',cmp:'vs this match'};
+const tagHtml=x=>`<em class="rtag ${x.src}" title="${x.src==='seen'?'The replay or the game stats record this directly.':x.src==='cmp'?'Compared with the other players in this match.':'My reading of the data, not recorded directly.'}">${SRCTAG[x.src]}</em>`;
+// ---------- coach notes: what this player could do better, from this match's own data ----------
+// Comparisons are against the other 11 players in the same match (a baseline from this match, not outside data). Heroes play different roles,
+// so a jungle gap is a hint, not a verdict.
+function rankIn(vals,s){const v=vals[s],all=P.map(p=>vals[p.slot]),below=all.filter(x=>x<v).length;return{v,below,above:all.filter(x=>x>v).length,med:all.slice().sort((a,b)=>a-b)[Math.floor(all.length/2)],max:Math.max(...all),top:P.slice().sort((a,b)=>vals[b.slot]-vals[a.slot])[0]}}
+let _cs=null;
+function coachData(){if(_cs)return _cs;const mins=DUR/60,camp={},lane={},campK={};P.forEach(p=>{const x=stats(p.slot)||{};camp[p.slot]=(x.gold_neutral_creep||0)/mins;lane[p.slot]=(x.gold_lane_creep||0)/mins;campK[p.slot]=x.neutral_kills||0});
+ // what each death was finished by: the killer's last hit on the victim in the 4 s before it
+ const hits={};(fam.heroHits||[]).forEach(r=>{const k=r.atk+'|'+r.vic;(hits[k]=hits[k]||[]).push(r)});
+ const deathBy={};(fam.deaths||[]).forEach(d=>{const v=SLOTS[d.victim],k=SLOTS[d.killer];if(!v||!k||v.team===k.team)return;const a=(hits[d.killer+'|'+d.victim]||[]).filter(r=>r.t<=d.t&&r.t>=d.t-4).sort((x,y)=>y.t-x.t)[0];
+  const o=deathBy[v.slot]=deathBy[v.slot]||[];o.push({t:d.t,killer:k,ab:a?a.ability:null,ult:!!(a&&CAT[a.ability]&&CAT[a.ability].at==='ultimate')})});
+ return _cs={camp,lane,campK,deathBy}}
+function coachInsights(p){const C0=coachData(),out=[],s=p.slot;
+ const jr=rankIn(C0.camp,s);
+ if(jr.below<=2&&jr.v<jr.med*.75)out.push({tone:'bad',src:'cmp',w:2.8,head:'Light on the jungle',text:`Took ${C0.campK[s]} camps and earned ${Math.round(jr.v)} souls a minute from them. The match median is ${Math.round(jr.med)}, and ${pname(jr.top)} earned ${Math.round(jr.max)}. If your hero can jungle, more camps between fights is free souls. (Some heroes lane more by design.)`});
+ else if(jr.above<=2&&jr.v>jr.med*1.25)out.push({tone:'good',src:'cmp',w:1.6,head:'Strong jungle income',text:`Earned ${Math.round(jr.v)} souls a minute from camps, against a match median of ${Math.round(jr.med)} (${C0.campK[s]} camps).`});
+ const lr=rankIn(C0.lane,s);if(lr.below<=1&&lr.v<lr.med*.7)out.push({tone:'bad',src:'cmp',w:2.2,head:'Low lane income',text:`Earned ${Math.round(lr.v)} souls a minute from lane troopers, against a match median of ${Math.round(lr.med)}.`});
+ // deaths finished by an enemy ultimate, and the counter item for it
+ const db=C0.deathBy[s]||[],byHero={};db.filter(d=>d.ult).forEach(d=>{const h=d.killer.slot;byHero[h]=(byHero[h]||0)+1});
+ const ULTC=h=>{const d=HERO_COUNTER[hname(h)];return d&&/ultimate/.test(d[1])?d:null};
+ const dk=Object.keys(byHero).sort((a,b)=>byHero[b]-byHero[a])[0];
+ if(dk!=null&&byHero[dk]>=2){const en=bySlot[dk],def=ULTC(en),mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n));const have=def?def[0].filter(n=>mine.has(n)):[];
+  out.push({tone:'bad',src:'inferred',w:3.2,head:`Killed by ${esc(hname(en))}'s ultimate`,text:`${byHero[dk]} of ${db.length} deaths were finished by ${esc(pname(en))}'s ultimate (the last hit before dying).${def?(have.length?` You had ${joinOr(have)}, so the timing is the lesson.`:` You bought none of ${joinOr(def[0])}, the usual answers to ${def[1]}.`):''}`})}
+ // repeatedly reached by one enemy ultimate (not always a death)
+ const R=replayData();if(R.ok){const by=R.ultBy[s]||{},k=Object.keys(by).sort((a,b)=>by[b]-by[a])[0];
+  if(k!=null&&by[k]>=3&&bySlot[k]&&(+k!==+dk||byHero[dk]<2)){const en=bySlot[k],def=ULTC(en),mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n)),have=def?def[0].filter(n=>mine.has(n)):[];
+   if(def&&!have.length)out.push({tone:'bad',src:'inferred',w:2.9,head:`Hit by ${esc(hname(en))}'s ultimate again and again`,text:`${esc(pname(en))}'s ultimate reached you ${by[k]} times and you bought none of ${joinOr(def[0])}, the usual answers to ${def[1]}.`})}}
+ const dl=db.length;const dr=rankIn(Object.fromEntries(P.map(q=>[q.slot,(metrics[q.slot]||{}).deaths||0])),s);
+ if(dr.above<=1&&dr.v>=dr.med+3)out.push({tone:'bad',src:'cmp',w:2.4,head:'Most deaths in the match',text:`${dr.v} deaths against a match median of ${dr.med}. Each one is a respawn timer and lost souls.`});
+ return out}
+function coachStory(p){const C0=coachData(),s=p.slot,parts=[];const x=stats(s)||{},m=metrics[s]||{};
+ const jr=rankIn(C0.camp,s),lr=rankIn(C0.lane,s),dmg=rankIn(Object.fromEntries(P.map(q=>[q.slot,q.final.hero_dmg||0])),s),dr=rankIn(Object.fromEntries(P.map(q=>[q.slot,(metrics[q.slot]||{}).deaths||0])),s);
+ const style=jr.above<=3&&jr.v>jr.med*1.15?'a jungle-heavy farmer':lr.above<=3&&lr.v>lr.med*1.1?'a lane-focused farmer':'a balanced farmer';
+ parts.push(`This match ${esc(pname(p))} played ${esc(hname(p))} as ${style}: ${Math.round(jr.v)} souls a minute from camps (median ${Math.round(jr.med)}) and ${Math.round(lr.v)} from lanes (median ${Math.round(lr.med)}).`);
+ parts.push(`Hero damage ranked ${dmg.above+1} of ${P.length}. ${dr.v} deaths (match median ${dr.med})${m.deadPct?`, ${m.deadPct}% of the match spent dead`:''}.`);
+ return parts.join(' ')}
+function coachCard(){const p=bySlot[st.sel];if(!p)return '';const all=coachInsights(p).concat(replayInsights(p)).sort((a,b)=>b.w-a.w),bad=all.filter(x=>x.tone==='bad').slice(0,6),good=all.filter(x=>x.tone==='good').slice(0,3);
+ const li=a=>a.map(x=>`<li><b>${x.head}.</b> ${x.text} ${tagHtml(x)}</li>`).join('')||'<li class="muted">Nothing stands out.</li>';
+ return `<section class="card sumcard coach" id="coachcard" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · what to work on, from this match's data · pick a player on the map to change</small></h2>
+ <p class="coach-story">${coachStory(p)}</p>
+ <div class="sum-cols"><div class="insight"><b>Work on this</b><ul>${li(bad)}</ul></div><div class="insight good"><b>Keep doing this</b><ul>${li(good)}</ul></div></div>
+ <p class="muted sum-n">"vs this match" means compared with the other players in this game, not with outside averages. "Inferred" is my reading of the data. Some things cannot be known: which attack was parried, whether an ability was interrupted, and why a cast missed.</p></section>`}
 function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find(r=>r.win==1),won=win&&win.team===tm;
- const RI=replayInsights(p),rg=RI.filter(x=>x.tone==='good').slice(0,2),rb=RI.filter(x=>x.tone==='bad').slice(0,2);
+ const rg=[],rb=[]; // replay and jungle insights live in the Coach notes card above
  const li=a=>a.map(([h,t,tg])=>`<li><b>${h}.</b> ${t}${tg||''}</li>`).join('')||'<li class="muted">Nothing stands out in this category.</li>';
  const sw=S.swings.map(o=>`<li class="click" data-ot="${o.x.start}"><b>${fmtT(o.x.start)}</b> ${isFinite(o.x.cx)?region(o.x.cx,o.x.cy):''}: ${kn(o.x.kills[tm])} for ${TN[tm]}, ${o.x.kills[1-tm]} against. Souls lead moved <b class="${o.sw>=0?'up':'dn'}">${sgn(o.sw)}</b> over that 3-minute stretch.</li>`).join('')||'<li class="muted">No fight sits in a 3-minute stretch where the souls lead moved by 1k or more.</li>';
  const hi=[];if(S.best)hi.push(`<li class="click" data-ot="${S.best.x.start}"><b>Best fight.</b> ${fmtT(S.best.x.start)}: ${kn(S.best.x.kills[tm])} to ${S.best.x.kills[1-tm]} with ${pname(p)} in it.</li>`);
@@ -688,7 +729,7 @@ function overview(){const win=M.result.find(r=>r.win==1);
  // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
  const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
  const f0=[0,1].map(t=>fights.filter(f=>f.winner===t).length);
- return summaryCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
+ return coachCard()+summaryCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
  <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${pk}</b><span>player kills</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div>${other?`<div class="tile"><b>${M.deaths.length}</b><span>deaths in total, ${other} of them to creeps, bosses or themselves</span></div>`:''}</div></section>
  <section class="card"><h2>Kill feed up to the clock</h2><div class="feed" id="feed"></div></section>`}
 function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s],f=p.final,dp=D.players[s]||{};const lead=teamNet(p.team,1200)-teamNet(1-p.team,1200);
@@ -769,7 +810,7 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
   if(fights.length)out.push(`<li>Joined <b>${m.inF} of ${fights.length} fights</b> (${m.fightPct}%), started ${m.firstStrikes}, was the first of their team to go down ${m.firstDeaths} ${m.firstDeaths===1?"time":"times"}.</li>`);
   if(m.acc!=null)out.push(`<li>Aim: <b>${m.acc}%</b> of shots hit.</li>`);
   if(m.lost)out.push(`<li>Lost <b>${fmtK(m.lost)} souls</b> to dying.</li>`);
-  replayInsights(p).forEach(x=>out.push(`<li class="vi ${x.tone}"><b>${x.head}.</b> ${x.text} ${tagHtml(x)}</li>`));
+  coachInsights(p).concat(replayInsights(p)).sort((a,b)=>b.w-a.w).forEach(x=>out.push(`<li class="vi ${x.tone}"><b>${x.head}.</b> ${x.text} ${tagHtml(x)}</li>`));
   return out.join('')};
  const aw=[['Lone wolf','most deaths while alone',p=>metrics[p.slot].alone],['Respawn enjoyer','most time spent dead',p=>metrics[p.slot].deadS],['Sharpshooter','best shot accuracy',p=>metrics[p.slot].acc||0],['Soul donor','lost the most souls to deaths',p=>metrics[p.slot].lost]];
  return replayAwardsCard()+`<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];if(!f(b))return '';return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
