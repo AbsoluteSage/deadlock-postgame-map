@@ -595,6 +595,7 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('button[data-cw]').forEach(b=>b.onclick=()=>{st.cw=b.dataset.cw;pane()});
  el.querySelectorAll('button[data-vm]').forEach(b=>b.onclick=()=>{st.vm=b.dataset.vm;pane()});
  el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
+ el.querySelectorAll('button[data-hit]').forEach(b=>b.onclick=()=>{st.layers.add('hits');layerUI();st.t=Math.max(0,+b.dataset.hit+3);draw()});
  el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
  el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
@@ -681,6 +682,7 @@ function damage(){const s=st.sel,p=bySlot[s],list=(D.dmgSrc[s]||[]).slice().sort
  <div class="tile"><b>${fmtK(sm.player_damage_taken||0)}</b><span>damage taken from heroes</span></div><div class="tile"><b>${fmtK(sm.damage_mitigated||0)}</b><span>damage blocked by armor and resists</span></div>
  <div class="tile"><b>${fmtK(sm.player_healing||0)}</b><span>healing done</span></div><div class="tile"><b>${fmtK(sm.boss_damage||0)}</b><span>damage to bosses and towers</span></div></div></section></div>
  ${distCard(s,p)}
+ ${hitCard()}
  <section class="card"><h2>Who hurt whom <small>damage between heroes over the whole match, rows hit columns</small></h2><div style="overflow:auto"><table class="matrix"><thead><tr><th></th>${P.map(q=>`<th><img src="${icon(q)}" style="width:26px;height:26px;border-radius:50%;border:2px solid ${C[q.team]}" title="${pname(q)}"></th>`).join('')}<th>Total</th></tr></thead><tbody>${P.map((a,i)=>`<tr><td class="l">${who(a)}</td>${mat[i].map((v,j)=>{const same=a.team===P[j].team;return `<td class="num" style="background:${v&&!same?`hsl(${a.team?215:35} 70% ${18+v/mm*34}%)`:'transparent'};color:${same?'#6f6890':'inherit'}">${v?fmtK(v):''}</td>`}).join('')}<td class="num"><b>${fmtK(mat[i].reduce((x,y,j)=>x+(P[j].team!==a.team?y:0),0))}</b></td></tr>`).join('')}</tbody></table></div>
  <p class="muted" style="margin:10px 0 0;font-size:13px">The game records this grid every 3 minutes, so it shows totals and sources but not single fights.</p></section>`}
 function locked(t,d){return `<section class="card"><h2>${t}</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">${d}.</p><p class="muted" style="margin:0">This view needs the replay file, which the game's match data does not include. It shows up on the replay version of the page when a replay is available for this match.</p></section>`}
@@ -698,7 +700,7 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
 // ---------- map layers ----------
 // Replay families are written in a frame shifted from the map's; world = row - shift (the manifest carries the shift).
 const SH=(MF&&MF.doc&&MF.doc.shift)||[-1075.394,1075.188],plotX=x=>(x-SH[0]+R)/(2*R),plotY=y=>(R-(y-SH[1]))/(2*R);
-const LAYERS=[['towers','Towers',null],['troopers','Troopers','minions'],['camps','Camps','neutrals'],['zips','Ziplines','ziplines'],['fog','Fog of war','fow'],['idol','Idol','idol'],['rifts','Rifts','rifts'],['crates','Crates','crates'],['sinners',"Sinner's Sacrifice",'sinners']];
+const LAYERS=[['towers','Towers',null],['troopers','Troopers','minions'],['camps','Camps','neutrals'],['zips','Ziplines','ziplines'],['fog','Fog of war','fow'],['idol','Idol','idol'],['rifts','Rifts','rifts'],['crates','Crates','crates'],['sinners',"Sinner's Sacrifice",'sinners'],['hits','Hero hits','heroHits']];
 st.layers=new Set((Q.get('layers')||'towers').split(',').filter(Boolean));
 const LD={ready:false};
 // Structures: the map asset gives the spots (its own frame sits 5% off ours on both axes); the match metadata says when each fell.
@@ -722,12 +724,36 @@ $('layers').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)ret
  if(b.dataset.p)st.layers=new Set(b.dataset.p==='all'?LAYERS.filter(l=>!l[2]||HAVE[l[2]]).map(l=>l[0]):[]);
  else st.layers.has(b.dataset.l)?st.layers.delete(b.dataset.l):st.layers.add(b.dataset.l);layerUI();draw()};
 function zipAt(a,t){let lo=0,hi=a.length-1,f=-1;while(lo<=hi){const m=(lo+hi)>>1;if(a[m].t<=t){f=m;lo=m+1}else hi=m-1}return f<0?null:a[f]}
+// Hero-vs-hero hits from the heroHits family: one arrow per hit, attacker to victim, drawn where each stood that second.
+// The replay lists some hits twice (a generic and a specific source), so hits are de-duplicated by second, attacker, victim.
+let _hh=null;
+function hitList(){if(_hh)return _hh;const seen=new Set(),out=[];
+ for(const r of fam.heroHits||[]){const a=SLOTS[r.atk],v=SLOTS[r.vic];if(!a||!v||a.team===v.team)continue;const k=r.t+'|'+a.slot+'|'+v.slot;if(seen.has(k))continue;seen.add(k);out.push({t:r.t,a:a.slot,v:v.slot,team:a.team})}
+ out.sort((x,y)=>x.t-y.t);return _hh=out}
+const HIT_WIN=5;
+function drawHits(t,W,k){const L=hitList();if(!L.length)return;let lo=0,hi=L.length;while(lo<hi){const m=(lo+hi)>>1;if(L[m].t<t-HIT_WIN)lo=m+1;else hi=m}
+ cx.lineCap='round';for(let i=lo;i<L.length&&L[i].t<=t;i++){const h=L[i],age=t-h.t,al=1-age/(HIT_WIN+1);
+  const X0=(px(h.a,h.t)+R)/(2*R)*W,Y0=(R-py(h.a,h.t))/(2*R)*W,X1=(px(h.v,h.t)+R)/(2*R)*W,Y1=(R-py(h.v,h.t))/(2*R)*W;if(!isFinite(X0+Y0+X1+Y1))continue;
+  const len=Math.hypot(X1-X0,Y1-Y0),MIN=150*k;let ex=X1,ey=Y1;if(len<MIN){const u=len>0.5?[(X1-X0)/len,(Y1-Y0)/len]:[0,-1];ex=X0+u[0]*MIN;ey=Y0+u[1]*MIN}
+  cx.globalAlpha=Math.max(.2,al)*.95;cx.strokeStyle=C[h.team];cx.fillStyle=C[h.team];cx.save();cx.strokeStyle='#000c';cx.lineWidth=6.5*k;cx.beginPath();cx.moveTo(X0,Y0);cx.lineTo(ex,ey);cx.stroke();cx.restore();cx.lineWidth=4*k;cx.beginPath();cx.moveTo(X0,Y0);cx.lineTo(ex,ey);cx.stroke();
+  const an=Math.atan2(ey-Y0,ex-X0),r=17*k;cx.beginPath();cx.moveTo(ex,ey);cx.lineTo(ex-r*Math.cos(an-.45),ey-r*Math.sin(an-.45));cx.lineTo(ex-r*Math.cos(an+.45),ey-r*Math.sin(an+.45));cx.closePath();cx.fill()}
+ cx.globalAlpha=1}
+// Busiest 10-second stretches: the most distinct hero-vs-hero hits, merged when they overlap.
+function hitBursts(n){const L=hitList(),W=10,cnt=[];for(const h of L)cnt[h.t]=(cnt[h.t]||0)+1;const sc=[];for(let t=0;t<=DUR;t++){let c=0;for(let q=t;q<t+W;q++)c+=cnt[q]||0;sc.push([t,c])}
+ sc.sort((a,b)=>b[1]-a[1]);const out=[];for(const [t,c] of sc){if(c<8||out.length>=n)break;if(out.some(o=>Math.abs(o.t-t)<W*2))continue;out.push({t,c})}
+ return out.sort((a,b)=>a.t-b.t).map(o=>{const hs=L.filter(h=>h.t>=o.t&&h.t<o.t+W),by=[0,0],pair={};hs.forEach(h=>{by[h.team]++;const k=h.a+'>'+h.v;pair[k]=(pair[k]||0)+1});const top=Object.entries(pair).sort((a,b)=>b[1]-a[1])[0];
+  return{t:o.t,n:o.c,by,top:top&&{a:+top[0].split('>')[0],v:+top[0].split('>')[1],n:top[1]}}})}
+function hitCard(){if(!fam.heroHits)return '';const b=hitBursts(8);if(!b.length)return '';
+ return `<section class="card" id="hitcard"><h2>Biggest exchanges <small>busiest 10 seconds of hero-vs-hero hits</small></h2>
+ <table><thead><tr><th class="l">Clock</th><th>Hits</th><th>Amber / Sapphire</th><th class="l">Most common</th><th></th></tr></thead><tbody>${b.map(o=>`<tr><td class="l num">${fmtT(o.t)}</td><td class="num">${o.n}</td><td class="num"><span style="color:${C[0]}">${o.by[0]}</span> / <span style="color:${C[1]}">${o.by[1]}</span></td><td class="l">${o.top?`${who(bySlot[o.top.a])} <span class="muted">hit</span> ${who(bySlot[o.top.v])} <small class="muted">${o.top.n}x</small>`:''}</td><td><button class="chip" data-hit="${o.t}">Show on map</button></td></tr>`).join('')}</tbody></table>
+ <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Seen in the replay:</b> who hit whom, and when. Arrows on the map go from attacker to victim, placed where each stood that second (from the match's position data). Heroes in a fight usually stand close together, so short arrows are stretched to stay visible and show direction only. Counts are hits, not damage. The Hero hits layer on the map shows the last ${HIT_WIN} seconds.</p></section>`}
 function drawLayers(t,W,k){const L=st.layers;
  if(L.has('zips')&&LD.zip){cx.globalAlpha=.5;for(const a of LD.zip){const r=zipAt(a,t);if(!r)continue;cx.fillStyle=C[r.team]||'#aaa';cx.fillRect(plotX(r.x)*W-1.5*k,plotY(r.y)*W-1.5*k,3*k,3*k)}}
  if(L.has('camps')&&LD.camps){const c=LD.camps[Math.floor(t/60)]||[];cx.globalAlpha=.85;cx.fillStyle='#d9c99a';cx.strokeStyle='#0009';cx.lineWidth=1.5*k;
   for(let i=0;i<c.length;i+=2){const X=c[i]*W,Y=c[i+1]*W,r=5*k;cx.beginPath();cx.moveTo(X,Y-r);cx.lineTo(X+r,Y);cx.lineTo(X,Y+r);cx.lineTo(X-r,Y);cx.closePath();cx.fill();cx.stroke()}}
  if(L.has('troopers')&&LD.troop){const a=LD.troop[t]||[];cx.globalAlpha=.8;for(let i=0;i<a.length;i+=3){cx.fillStyle=C[a[i+2]]||'#aaa';cx.beginPath();cx.arc(a[i]*W,a[i+1]*W,2.6*k,0,7);cx.fill()}}
  drawWorld(t,W,k,L);
+ if(L.has('hits')&&fam.heroHits)drawHits(t,W,k);
  if(L.has('towers'))for(const o of towers){const X=o.x*W,Y=o.y*W,r=(o.tier===1?6:o.tier===2?8:o.tier===3?10:12)*k,down=t>=o.dead;
   cx.globalAlpha=down?.5:1;cx.lineWidth=2*k;cx.beginPath();if(o.tier>=3){cx.moveTo(X,Y-r);cx.lineTo(X+r,Y);cx.lineTo(X,Y+r);cx.lineTo(X-r,Y);cx.closePath()}else cx.rect(X-r,Y-r,2*r,2*r);
   if(down){cx.strokeStyle='#8a8494';cx.stroke();cx.beginPath();cx.moveTo(X-r*.6,Y-r*.6);cx.lineTo(X+r*.6,Y+r*.6);cx.moveTo(X+r*.6,Y-r*.6);cx.lineTo(X-r*.6,Y+r*.6);cx.stroke()}

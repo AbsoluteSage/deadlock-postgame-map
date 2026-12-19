@@ -240,3 +240,4 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .ccl{display:flex;gap:14px;font-size:13px;margin:2px 0 6px}.ccl i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.ccl i.tk,.bar.tk i{background:repeating-linear-gradient(45deg,#8a8f9c 0 4px,#6b707c 4px 8px)}
 .cc-r{display:grid;grid-template-columns:190px minmax(0,1fr) 110px 190px;gap:10px;align-items:center;padding:4px 6px;border-radius:8px}.cc-b{display:grid;gap:3px}.cc-n small{display:block;color:var(--mute);font-size:12px}.cc-k{font-size:12.5px}
 @media(max-width:760px){.cc-r{grid-template-columns:1fr 1fr}.cc-b{grid-column:1/3}.cc-k{grid-column:1/3}}
+#hitcard td.l .who{display:inline-flex;vertical-align:middle;margin:0 2px}#hitcard td.l{white-space:nowrap}
