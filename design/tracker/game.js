@@ -189,7 +189,7 @@ function select(s){st.sel=s;selcard();if(['overview','career','vs','board','play
 function followBox(){const p=bySlot[st.sel],b=$('fbox');if(!p){b.innerHTML='';return}let notes='';
  if(st.follow){const L=coachList(p).filter(x=>x.jump!=null).slice(0,4),[k,d,a]=kdaAt(st.sel,Math.floor(st.t));
   notes=`<div class="fb-kda"><b id="fb-k">${k} / ${d} / ${a}</b> <span class="muted">kills, deaths, assists so far</span></div>`+(L.length?`<ul class="fb-notes">${L.map(x=>`<li><button data-ot="${x.jump}" class="${x.tone}"><span>${fmtT(x.jump)}</span>${x.head} <small class="inf">${x.src==='seen'?'seen':'inferred'}</small></button></li>`).join('')}</ul>`:'<p class="muted">No coach notes with a time on them.</p>')}
- b.innerHTML=`<button class="chip fb-btn" id="follow" aria-pressed="${!!st.follow}">${st.follow?'Following '+esc(pname(p)):'Follow this player'}</button><small class="muted">${st.follow?'Only their trail, kills and deaths show. Others fade.':'Fades the others and shows only their trail, kills and deaths.'}</small>`+notes;
+ b.innerHTML=`<button class="fbtn fb-btn" id="follow" aria-pressed="${!!st.follow}">${st.follow?'Following '+esc(pname(p)):'Follow this player'}</button><small class="muted">${st.follow?'Only their trail, kills and deaths show. Others fade.':'Fades the others and shows only their trail, kills and deaths.'}</small>`+notes;
  $('follow').onclick=()=>{st.follow=!st.follow;followBox();draw()};b.querySelectorAll('[data-ot]').forEach(x=>x.onclick=()=>{st.t=Math.max(0,+x.dataset.ot-5);draw()})}
 function selcard(){followBox();const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').style.setProperty('--c',C[p.team]);$('selcard').innerHTML=`<img src="${icon(p)}" alt=""><div><b>${pname(p)}</b><small>${hname(p)} · ${TN[p.team]}${D.players[p.slot]&&D.players[p.slot].mvp?' · MVP rank '+D.players[p.slot].mvp:''}</small></div>`}
 const chipsHtml=()=>[0,1].map(t=>`<div class="chips" style="margin-bottom:6px">${P.filter(p=>p.team===t).map(p=>`<button class="chip" data-s="${p.slot}" style="--c:${C[t]}" aria-pressed="${p.slot===st.sel}"><img src="${icon(p)}" alt="">${pname(p)}</button>`).join('')}</div>`).join('');
@@ -225,7 +225,7 @@ function killsPane(){
  const mine=selP?{k:feed.filter(e=>isSel(e.killer)).length,d:feed.filter(e=>isSel(e.victim)).length,a:feed.filter(e=>e.assists.some(isSel)).length}:null;
  let last=-99;
  const body=rows.map(e=>{const gap=e.t-last>8;last=e.t;const k=SLOTS[e.killer];
-  return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" style="--k:${k?C[k.team]:'var(--mute)'}">
+  return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" data-v="${e.victim}" style="--k:${k?C[k.team]:'var(--mute)'}">
    <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer',e.self)}</td>
    <td class="l">${kfWho(e.victim,'kf-victim')}${e.headshot?'<span class="kf-hs">headshot</span>':''}</td>
    <td class="l kf-as">${e.assists.map(kfMate).join('')||'<span class="muted">—</span>'}</td></tr>`}).join('');
@@ -602,16 +602,17 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
  el.querySelectorAll('button[data-gotab]').forEach(b=>b.onclick=()=>{st.tab=b.dataset.gotab;for(const x of $('tabs').children)x.setAttribute('aria-selected',x.dataset.k===st.tab);pane()});
  el.querySelectorAll('button[data-hit]').forEach(b=>b.onclick=()=>{st.layers.add('hits');layerUI();st.t=Math.max(0,+b.dataset.hit+3);draw()});
- el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
- el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
+ el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{const z=r.closest('.ob-dot,.obj-row,svg')?null:{slot:st.sel};jumpTo(+r.dataset.ot-5,r.dataset.f!=null?{f:+r.dataset.f}:z||{})});
+ el.querySelectorAll('[data-kt]').forEach(r=>r.onclick=()=>jumpTo(+r.dataset.kt-3,r.dataset.v?{slot:+r.dataset.v}:{}));
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
- el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;fightStrip();draw()});
+ el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>jumpTo(fights[+r.dataset.f].start-3,{f:+r.dataset.f}));
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
  el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
+$('pane').addEventListener('click',e=>{const r=e.target.closest('#feed [data-kt]');if(r)jumpTo(+r.dataset.kt-3,{slot:+r.dataset.v})});
 function fbLive(){const e=document.getElementById('fb-k');if(e&&st.follow){const [k,d,a]=kdaAt(st.sel,Math.floor(st.t));e.textContent=k+' / '+d+' / '+a}}
 function live(){fbLive();if(st.tab!=='overview')return;wcLive();const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
- const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
+ const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div class="click" data-kt="${e.t}" data-v="${e.victim}"><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
 // ---------- player insights from the replay: shown on the Overview summary and in the Verdicts ----------
 // Each insight says where it came from: "seen" (the replay or the game's stats show it), or "inferred" (my reading of the data).
 // Some things cannot be known at all; Verdicts lists them under "Not possible".
@@ -860,10 +861,10 @@ function winCard(){const W=1040,H=190,pl=40,pr=14,tp=12,bt=24,xs=t=>pl+t/DUR*(W-
   ${grid}<path d="${up}" fill="${C[0]}55" clip-path="url(#wcu)"/><path d="${up}" fill="${C[1]}55" clip-path="url(#wcd)"/>
   <path d="${line}" fill="none" stroke="#fffc" stroke-width="2"/>
   <text x="${pl+6}" y="${tp+12}" fill="${C[0]}" font-size="11">${TN[0]} ahead</text><text x="${pl+6}" y="${H-bt-6}" fill="${C[1]}" font-size="11">${TN[1]} ahead</text>
-  ${f?`<g class="wc-sw" data-ot="${f.start}" style="cursor:pointer"><line x1="${fx}" x2="${fx}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${fx}" cy="${ys(wcP(f.start))}" r="6" fill="#fff" stroke="#0e0b1a" stroke-width="2"/><title>Biggest swing (inferred): the fight at ${fmtT(f.start)}. Click to jump the map there.</title></g>`:''}
+  ${f?`<g class="wc-sw" data-ot="${f.start}" data-f="${sw.i}" style="cursor:pointer"><line x1="${fx}" x2="${fx}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${fx}" cy="${ys(wcP(f.start))}" r="6" fill="#fff" stroke="#0e0b1a" stroke-width="2"/><title>Biggest swing (inferred): the fight at ${fmtT(f.start)}. Click to jump the map there.</title></g>`:''}
   <line id="wc-cur" x1="${xs(st.t)}" x2="${xs(st.t)}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-opacity=".5"/>
  </svg>
- <p class="wc-foot"><span>At the clock now: <b id="wc-now">${now}%</b> ${esc(TN[0])}</span>${f?`<button class="chip" data-ot="${f.start}">Biggest swing: ${fkind[sw.i]} at ${fmtT(f.start)} <span class="inf">inferred</span></button>`:''}<span class="muted">Souls are only sampled every 3 minutes, so the swing is the 3-minute stretch the fight sits in.</span></p></section>`}
+ <p class="wc-foot"><span>At the clock now: <b id="wc-now">${now}%</b> ${esc(TN[0])}</span>${f?`<button class="chip" data-ot="${f.start}" data-f="${sw.i}">Biggest swing: ${fkind[sw.i]} at ${fmtT(f.start)} <span class="inf">inferred</span></button>`:''}<span class="muted">Souls are only sampled every 3 minutes, so the swing is the 3-minute stretch the fight sits in.</span></p></section>`}
 function wcLive(){const c=document.getElementById('wc-cur');if(!c)return;const W=1040,pl=40,pr=14,x=pl+Math.min(st.t,DUR)/DUR*(W-pl-pr);c.setAttribute('x1',x);c.setAttribute('x2',x);const n=document.getElementById('wc-now');if(n)n.textContent=Math.round(wcP(Math.floor(st.t))*100)+'%'}
 function overview(){const win=M.result.find(r=>r.win==1);
  // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
@@ -884,8 +885,8 @@ function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s]
  ${tile(sm.headshot_kills!=null?sm.headshot_kills:'-','kills by headshot')}${tile(fmtT(mt.deadS),'time spent dead ('+mt.deadPct+'% of the match)',mt.deadPct>20?'bad':'')}${tile((lead>=0?'+':'-')+fmtK(Math.abs(lead)),'team souls '+(lead>=0?'ahead':'behind')+' at 20:00',lead>=0?'good':'bad')}</div></section>
  <section class="card"><h2>Souls and damage by source <small>${pname(p)}</small></h2><div class="row2"><div><h3 class="sx-h">Where the souls came from <small>${fmtN(soulsOf(s).total)}</small></h3>${stackBar(SGROUPS,soulsOf(s),soulsOf(s).total||1)}<div class="sx-list">${SGROUPS.map(([k,l,c])=>soulsOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(soulsOf(s)[k])}</b><em>${pct(soulsOf(s)[k],soulsOf(s).total)}%</em></span>`:'').join('')}</div></div>
  <div><h3 class="sx-h">Damage to enemy heroes <small>${fmtN(dmgOf(s).heroes)}</small></h3>${stackBar(DGROUPS,dmgOf(s),dmgOf(s).heroes||1)}<div class="sx-list">${DGROUPS.map(([k,l,c])=>dmgOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(dmgOf(s)[k])}</b><em>${pct(dmgOf(s)[k],dmgOf(s).heroes)}%</em></span>`:'').join('')}<span class="muted">Also: ${fmtK(dmgOf(s).troopers)} to troopers, ${fmtK(dmgOf(s).camps)} to camps, ${fmtK(dmgOf(s).boss)} to bosses and towers</span></div></div></div></section>
- <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Around them</th><th>Just before</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr class="click" data-kt="${e.t}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}${bySlot[e.killer]?`<small class="muted"> ${hname(bySlot[e.killer])}</small>`:''}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="l muted">${deathRead(s,e.t)}</td><td class="l muted">${leadUp(s,e.t)}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=6>No deaths</td></tr>'}</tbody></table></section>
- <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
+ <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Around them</th><th>Just before</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr class="click" data-kt="${e.t}" data-v="${e.victim}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}${bySlot[e.killer]?`<small class="muted"> ${hname(bySlot[e.killer])}</small>`:''}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="l muted">${deathRead(s,e.t)}</td><td class="l muted">${leadUp(s,e.t)}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=6>No deaths</td></tr>'}</tbody></table></section>
+ <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr class="click" data-kt="${e.t}" data-v="${e.victim}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
  <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" style="--ic:${itemCol(i[1])}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
 const SRC={1:'Hero kills',2:'Lane creeps',3:'Neutral camps',4:'Bosses',5:'Treasure',6:'Assists',7:'Denies'};const srcName=k=>SRC[k]||('Other source '+k);
 const SRCC=['#f5b042','#69e0a2','#6aa5ff','#c58aff','#ffd166','#7fd4ff','#ff9ec4','#9ad1a5','#b0a4d9','#e0a060'];
@@ -1091,7 +1092,7 @@ function fightTip(i){const f=fights[i];return `${fmtT(f.start)} ${fkind[i]} (inf
 function fightStrip(){$('fhead').innerHTML=fights.length?`<b>Fights</b> <span class="inf" title="The fight labels are guesses from who died and how many took part">inferred</span><span class="fh-btns"><button class="chip" id="pf2">Previous fight</button><button class="chip" id="nf2">Next fight</button></span><span class="muted">Taller marker = bigger fight (teamfight or wipe). Click one to jump there. Hover for details.</span>`:'';
  fstrip.innerHTML=fights.map((f,i)=>{const c=f.winner===null?'#c4bdd8':C[f.winner];
   return `<button class="fm k-${fkind[i].toLowerCase().replace('-','')}${st.fight===i?' on':''}" data-f="${i}" style="left:${f.start/DUR*100}%;width:${Math.max(0,(f.end-f.start))/DUR*100}%;--c:${c}" title="${esc(fightTip(i))}" aria-label="${esc(fightTip(i))}"></button>`}).join('')}
-function jumpFight(i){if(i<0||i>=fights.length)return;st.t=Math.max(0,fights[i].start-3);st.fight=i;fightStrip();draw()}
+function jumpFight(i){if(i<0||i>=fights.length)return;jumpTo(fights[i].start-3,{f:i})}
 function stepFight(d){let i=-1;if(d>0)i=fights.findIndex(f=>f.start-3>st.t+.5);else fights.forEach((f,k)=>{if(f.start-3<st.t-.5)i=k});if(i>=0)jumpFight(i)}
 fstrip.onclick=e=>{const b=e.target.closest('.fm');if(b)jumpFight(+b.dataset.f)};
 $('fhead').onclick=e=>{if(e.target.id==='pf2')stepFight(-1);if(e.target.id==='nf2')stepFight(1)};
@@ -1099,6 +1100,17 @@ $('pf').onclick=()=>stepFight(-1);$('nf').onclick=()=>stepFight(1);
 if(!fights.length){$('pf').hidden=$('nf').hidden=true}
 sc.addEventListener('pointermove',e=>{const r=sc.getBoundingClientRect(),t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR)),i=fightAt(t);sctip.hidden=false;sctip.textContent=fmtT(t)+(i>=0?' · '+fkind[i]+' (inferred)':'');sctip.style.left=Math.max(30,Math.min(r.width-30,e.clientX-r.left))+'px'});
 sc.addEventListener('pointerleave',()=>{sctip.hidden=true});
+// ---------- click anything with a time: jump the map there and zoom in; share a link to the moment ----------
+const mz=document.createElement('div');mz.id='mz';mz.className='mz';mb.insertBefore(mz,mb.firstChild);[$('map'),$('cv'),...Object.values(toks)].forEach(e=>mz.appendChild(e));
+function setZoom(pt){st.zoom=pt||null;if(pt){mz.style.transformOrigin=mapX(pt[0])+'% '+mapY(pt[1])+'%';mz.style.transform='scale(2.2)'}else{mz.style.transform='';mz.style.transformOrigin=''}$('zreset').hidden=!pt}
+// opt.f = a fight number (zoom on where it happened), opt.slot = zoom on that player at that moment, nothing = just jump
+function jumpTo(t,opt){opt=opt||{};st.t=Math.max(0,Math.min(DUR,t));if(opt.f!=null){st.fight=opt.f;fightStrip()}
+ let pt=null;if(opt.f!=null&&isFinite(fights[opt.f].cx))pt=[fights[opt.f].cx,fights[opt.f].cy];else if(opt.slot!=null&&bySlot[opt.slot])pt=[px(opt.slot,st.t+3),py(opt.slot,st.t+3)];
+ setZoom(pt);draw()}
+$('zreset').onclick=()=>{setZoom(null)};
+function momentUrl(){const u=new URL(location.href);u.searchParams.set('m',M.mid);u.searchParams.set('t',(st.t/60).toFixed(2));u.searchParams.set('me',st.sel);u.searchParams.set('tab',st.tab);return u.toString()}
+$('share').onclick=()=>{const u=momentUrl(),box=$('sharebox');box.hidden=false;box.innerHTML=`<input id="shin" readonly value="${esc(u)}" aria-label="Link to this moment"><button class="fbtn" id="shcp">Copy</button><small class="muted">Opens match ${esc(M.mid)} at ${fmtT(st.t)} with ${esc(pname(bySlot[st.sel]))} picked.</small>`;const i=$('shin');i.focus();i.select();
+ $('shcp').onclick=()=>{i.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}if(!ok&&navigator.clipboard)navigator.clipboard.writeText(u).then(()=>{$('shcp').textContent='Copied'}).catch(()=>{});else $('shcp').textContent=ok?'Copied':'Press Ctrl+C'}};
 function scrub(e){const r=sc.getBoundingClientRect();st.t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR));draw()}
 let drag=0;sc.onpointerdown=e=>{drag=1;sc.setPointerCapture(e.pointerId);scrub(e)};sc.onpointermove=e=>drag&&scrub(e);sc.onpointerup=()=>drag=0;
 let last=0;function loop(ts){if(st.play){const dt=Math.min(.1,(ts-last)/1000);st.t+=dt*st.spd;if(st.t>=DUR){st.t=DUR;st.play=false;$('play').textContent='▶'}draw()}last=ts;requestAnimationFrame(loop)}
