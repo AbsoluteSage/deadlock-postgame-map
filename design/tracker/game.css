@@ -267,3 +267,7 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .rkp{font-style:normal;font-size:12px;font-weight:600;opacity:.6}.rk.up .rkp{color:#5fd49a;opacity:1}.rk.down .rkp{color:#ef6a62;opacity:1}
 .rka mark{background:rgba(245,197,66,.16);color:inherit;padding:0 3px;border-radius:3px;text-decoration:underline;text-underline-offset:2px}.rka span{opacity:.9}
 .rka span{white-space:nowrap}
+
+.rk.up{border:1px solid rgba(95,212,154,.4);border-left:3px solid #5fd49a;background:rgba(95,212,154,.06)}
+.rka{border-top:0;padding-top:0;border-bottom:1px solid rgba(245,197,66,.55);padding-bottom:2px}
+.rka mark{text-decoration:none}
