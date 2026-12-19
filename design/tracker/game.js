@@ -52,7 +52,7 @@ async function load(){
   var p=await Promise.all([getMeta(id),replaySource(id),jget(API+'/assets/heroes'),jget(API+'/assets/items'),jget(API+'/assets/map')]);
   var info=p[0].match_info||p[0],MF=p[1],heroes=p[2],items=p[3],map=p[4];
   var H={};heroes.forEach(function(h){var it=h.items||{};H[h.id]={name:h.name,class:h.class_name,icon:h.images&&h.images.minimap_image,sig:[it.signature1,it.signature2,it.signature3,it.signature4]}});
-  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img,s:i.item_slot_type,cls:i.class_name,at:i.ability_type,hero:i.hero};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
+  var CAT={},byClass={};items.forEach(function(i){var img=i.shop_image_webp||i.shop_image||i.image||i.icon||(i.images&&i.images.icon)||'';var o={n:i.name,t:i.type,f:img,s:i.item_slot_type,cls:i.class_name,at:i.ability_type,hero:i.hero,tier:i.item_tier,cost:i.cost,shop:i.shopable};CAT[i.id]=o;if(i.class_name)byClass[i.class_name]=o});
   var names={};try{var ids=info.players.map(function(x){return x.account_id}).join(',');(await jget(API+'/players/steam?account_ids='+ids)).forEach(function(x){names[x.account_id]=x.personaname})}catch(e){}
   var DUR=info.duration_s,M={mid:id,duration:DUR,radius:10752,players:[],pos:{},alive:{},net:{},deaths:[],items:[],result:[]},D={cusNames:info.custom_user_stats||[],players:{},dmgSrc:{},mat:{},heroDamage:0,hits:[],casts:[]};
   var team={};info.players.forEach(function(pl){team[pl.player_slot]=pl.team});
@@ -787,8 +787,12 @@ const FIXES={'Ultimates that found nobody':'Use your ultimate when two or more e
 // One match is noisy, so a row only counts as a real gap past its threshold; everything else reads "in line".
 const RKC={};let RKR=null;
 function rkPlan(p){const t=Math.floor(((D.players[p.slot]||{}).rank||0)/10);if(!t)return null;return t<8?{name:'Oracle',tier:8,lo:81,hi:86}:{name:'Eternus',tier:11,lo:111,hi:116,alt:{name:'Ascendant and Eternus',tier:11,lo:101,hi:116}}}
-async function rkFetch(h,pl){const r=await fetch(`${API}/analytics/game-stats?bucket=avg_badge&min_average_badge=${pl.lo}&max_average_badge=${pl.hi}&hero_id=${h}`);if(!r.ok)throw new Error(r.status);const a=await r.json(),n=a.reduce((x,b)=>x+b.total_matches,0),w=k=>a.reduce((x,b)=>x+(b[k]||0)*b.total_matches,0)/(n||1);
- return{n,dur:w('avg_duration_s'),deaths:w('avg_deaths'),nw:w('avg_net_worth'),lh:w('avg_last_hits'),den:w('avg_denies'),dmg:w('avg_player_damage'),acc:w('avg_accuracy'),box:w('avg_gold_breakable'),name:pl.name,tier:pl.tier}}
+async function rkFetch(h,pl){const q=`bucket=avg_badge&min_average_badge=${pl.lo}&max_average_badge=${pl.hi}`,get=async u=>{const r=await fetch(`${API}/analytics/${u}`);if(!r.ok)throw new Error(r.status);return r.json()};
+ // the API ignores hero_id on hero-stats and game-stats, so pick the hero out of the rows; game-stats is all heroes (duration, boxes)
+ const [hs,gs]=await Promise.all([get('hero-stats?'+q),get('game-stats?'+q)]),rows=hs.filter(x=>x.hero_id===h),n=rows.reduce((x,r)=>x+r.matches,0),sum=k=>rows.reduce((x,r)=>x+(r[k]||0),0),gn=gs.reduce((x,r)=>x+r.total_matches,0),gw=k=>gs.reduce((x,r)=>x+(r[k]||0)*r.total_matches,0)/(gn||1);
+ let itm={};try{const ir=await fetch(`${API}/analytics/item-stats?hero_id=${h}&min_average_badge=${pl.lo}&max_average_badge=${pl.hi}`);if(ir.ok)(await ir.json()).forEach(x=>{itm[x.item_id]={m:x.matches/(n||1),t:x.avg_buy_time_s}})}catch(e){}
+ const sh=sum('total_shots_hit'),sx=sum('total_shots_missed');
+ return{n,items:itm,dur:gw('avg_duration_s'),deaths:sum('total_deaths')/(n||1),nw:sum('total_net_worth')/(n||1),lh:sum('total_last_hits')/(n||1),den:sum('total_denies')/(n||1),dmg:sum('total_player_damage')/(n||1),acc:sh+sx?sh/(sh+sx):0,box:gw('avg_gold_breakable'),name:pl.name,tier:pl.tier}}
 function rkEnsure(p){const pl=rkPlan(p);if(!pl)return null;const key=p.hero;if(RKC[key])return RKC[key].v||null;RKC[key]={};
  (async()=>{try{if(!RKR)RKR=jget(API+'/assets/ranks').catch(()=>[]);const rk=await RKR;let v=await rkFetch(p.hero,pl);if(v.n<300&&pl.alt)v=await rkFetch(p.hero,pl.alt);v.ranks=rk;RKC[key].v=v.n>=300?v:null}catch(e){RKC[key].v=null}if(['overview','coach','verdicts'].includes(st.tab))pane()})();return null}
 function rankRows(p){const b=rkEnsure(p);if(!b)return null;const s=p.slot,x=stats(s)||{},mins=DUR/60,bm=b.dur/60,sm=(D.players[s]||{}).gold_sources||[],boxG=(sm.find(g=>g.s===12)||{}).gold||0,hit=x.shots_hit||0,miss=x.shots_missed||0,fin=p.final||{};
@@ -797,17 +801,22 @@ function rankRows(p){const b=rkEnsure(p);if(!b)return null;const s=p.slot,x=stat
   {k:'dmg',n:'Hero damage',u:'per min',v:(x.player_damage||0)/mins,b:b.dmg/bm,f:v=>Math.round(v).toLocaleString('en'),th:.15},
   {k:'lh',n:'Last hits',u:'per min',v:(fin.last_hits||0)/mins,b:b.lh/bm,f:v=>v.toFixed(1),th:.15},
   {k:'den',n:'Denies',u:'per 10 min',v:(fin.denies||0)/mins*10,b:b.den/bm*10,f:v=>v.toFixed(1),th:.25,minAbs:1},
-  {k:'box',n:'Boxes and statues',u:'souls per min',v:boxG/mins,b:b.box/bm,f:v=>Math.round(v),th:.2}];
+  {k:'box',n:'Boxes and statues',u:'souls/min*',v:boxG/mins,b:b.box/bm,f:v=>Math.round(v),th:.2}];
  if(hit+miss>50&&b.acc>0)R.push({k:'acc',n:'Accuracy',u:'',v:hit/(hit+miss)*100,b:b.acc*100,f:v=>Math.round(v)+'%',pts:true,th:4});
  R.forEach(r=>{if(!(r.b>0)){r.st='na';return}const d=r.pts?r.v-r.b:r.v/r.b-1,sig=r.pts?Math.abs(d)>=r.th:Math.abs(d)>=r.th&&(!r.minAbs||Math.abs(r.v-r.b)>=r.minAbs);r.d=d;r.st=!sig?'eq':((d>0)===!r.lowGood?'up':'down')});
  return{b,rows:R.filter(r=>r.st!=='na')}}
+function rankItems(p,b){const have=new Map(((D.players[p.slot]||{}).items||[]).map(i=>[i[1],i[0]])),I=b.items||{},ok=id=>{const c=CAT[id];return c&&c.t==='upgrade'&&c.shop!==false&&c.tier>=2};
+ const miss=Object.keys(I).map(Number).filter(id=>ok(id)&&!have.has(id)&&I[id].m>=.4).sort((a,c)=>I[c].m-I[a].m).slice(0,3);
+ const late=[...have].filter(([id,t])=>ok(id)&&CAT[id].tier>=3&&I[id]&&I[id].m>=.25&&t-I[id].t>=240).sort((a,c)=>(c[1]-I[c[0]].t)-(a[1]-I[a[0]].t)).slice(0,2);
+ if(!miss.length&&!late.length)return '';const bg=badgeImg(b.ranks||[],b.tier*10,'rkb2'),row=(id,txt)=>`<li>${CAT[id].f?`<img src="${esc(CAT[id].f)}" alt="">`:''}<div><b>${esc(CAT[id].n)}</b><span>${txt}</span></div></li>`;
+ return `<div class="rki"><h4>Items</h4><ul>${miss.map(id=>row(id,`Bought in ${Math.round(I[id].m*100)}% of ${bg}${esc(b.name)} ${esc(hname(p))} games. You did not buy it.`)).join('')}${late.map(([id,t])=>row(id,`You bought it at ${fmtT(t)}. ${bg}${esc(b.name)} AVG ${fmtT(I[id].t)}.`)).join('')}</ul></div>`}
 function rankCard(p){const q=rankRows(p),pl=rkPlan(p);if(!pl)return '';if(!q)return `<div class="rkc muted">Comparing with higher-rank ${hname(p)} players…</div>`;const {b,rows}=q,nm=`${b.name} ${hname(p)}`;
  const up=rows.filter(r=>r.st==='up').map(r=>r.n.toLowerCase()),dn=rows.filter(r=>r.st==='down').map(r=>r.n.toLowerCase());
  const sum=up.length||dn.length?`${up.length?`Ahead of the average ${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(nm)} on <b class="g">${up.join(', ')}</b>. Keep focusing on ${up.length>1?'these':'this'}.`:''} ${dn.length?`Behind on <b class="r">${dn.join(', ')}</b>.`:''}`:`Close to the average ${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(nm)} on every measure.`;
  return `<div class="rkc"><div class="rkh">${badgeImg(b.ranks||[],b.tier*10,'rkb')}<div><b>Compared with ${esc(nm)}</b><span>You against the average ${esc(hname(p))} player in ${esc(b.name)}</span></div></div>
  <p class="rks">${sum}</p>
- <div class="rkg">${rows.map(r=>`<div class="rk ${r.st}"><div class="rkl">${r.n}${r.u?`<small>${r.u}</small>`:''}</div><div class="rkv">${r.f(r.v)}<em class="rkp">${r.pts?(r.d>0?'+':'−')+Math.abs(Math.round(r.d))+' pts':(r.d>0?'+':'−')+Math.round(Math.abs(r.d)*100)+'%'}</em></div><div class="rka"><span>${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(b.name)} AVG</span><b>${r.f(r.b)}</b></div></div>`).join('')}</div>
- <p class="rkn">${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(nm)} averages: ${b.n.toLocaleString('en')} games, last 30 days, deadlock-api.com. Your numbers are from this match only. The percentage is the gap to that average. A green or red tile marks a clear gap (15–25%, or 4 points for accuracy), no colour means about level.</p></div>`}
+ <div class="rkg">${rows.map(r=>`<div class="rk ${r.st}"><div class="rkl">${r.n}${r.u?`<small>${r.u}</small>`:''}</div><div class="rkv">${r.f(r.v)}<em class="rkp">${r.pts?(r.d>0?'+':'−')+Math.abs(Math.round(r.d))+' pts':(r.d>0?'+':'−')+Math.round(Math.abs(r.d)*100)+'%'}</em></div><div class="rka"><span>${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(b.name)} AVG</span><b>${r.f(r.b)}</b></div></div>`).join('')}</div>${rankItems(p,b)}
+ <p class="rkn">${badgeImg(b.ranks||[],b.tier*10,'rkb2')}${esc(nm)} averages: ${b.n.toLocaleString('en')} games, last 30 days, deadlock-api.com. *Boxes use the average of all Oracle players, the API has no per-hero box number. Your numbers are from this match only. The percentage is the gap to that average. A green or red tile marks a clear gap (15–25%, or 4 points for accuracy), no colour means about level.</p></div>`}
 function coachList(p){const all=coachPersonal(p).concat(coachInsights(p).filter(x=>!/^(Most deaths in the match)$/.test(x.head)),replayInsights(p)).filter(x=>!x.team).sort((a,b)=>b.w-a.w),seen=new Set();return all.filter(x=>{if(seen.has(x.head))return false;seen.add(x.head);return true})}
 function coachTeaser(){const p=bySlot[st.sel];if(!p)return '';const u=coachList(p),bad=u.filter(x=>x.tone==='bad').slice(0,3),good=u.filter(x=>x.tone==='good').slice(0,2);
  return `<section class="card sumcard coach" id="coachteaser" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · the short version</small></h2>
