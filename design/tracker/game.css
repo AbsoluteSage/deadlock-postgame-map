@@ -246,6 +246,6 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .rtag.seen{background:#1d3b2c;color:#7be0a8}.rtag.inferred{background:#3b3320;color:#f0c674}.rtag.no{background:#3a2330;color:#ff8fb1}
 .verdict li.vi.bad::marker{color:var(--loss)}.verdict li.vi.good::marker{color:var(--win)}
 
-.rtag.cmp{background:#1f2f45;color:#86b8ff}.coach-story{font-size:16px;line-height:1.5;margin:4px 0 10px}
+.rtag.cmp{background:#1f2f45;color:#86b8ff}.rtag.rank{background:#33264a;color:#d3b3ff}.coach-story{font-size:16px;line-height:1.5;margin:4px 0 10px}
 
 .insight.bad{border-color:var(--loss)}.coach .insight.bad b{color:var(--loss)}.coach li.click{cursor:pointer}
