@@ -249,3 +249,12 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .rtag.cmp{background:#1f2f45;color:#86b8ff}.rtag.rank{background:#33264a;color:#d3b3ff}.coach-story{font-size:16px;line-height:1.5;margin:4px 0 10px}
 
 .insight.bad{border-color:var(--loss)}.coach .insight.bad b{color:var(--loss)}.coach li.click{cursor:pointer}
+
+/* timeline: fight markers */
+.fhead{display:flex;align-items:center;gap:10px;font-size:13px;padding:0 2px 5px;flex-wrap:wrap}.fhead b{font:800 15px/1 var(--disp);letter-spacing:.04em}
+.inf{border:1px solid #fff6;border-radius:999px;padding:0 7px;font-size:11px;color:#e9e4f5}.fh-btns{display:flex;gap:6px;margin-left:auto}
+.fstrip{position:relative;height:22px;margin-bottom:5px}.fm{position:absolute;bottom:0;height:12px;min-width:7px;border:0;border-radius:3px;background:var(--c);opacity:.8;padding:0;cursor:pointer}
+.fm.k-trade,.fm.k-skirmish{height:16px}.fm.k-teamfight,.fm.k-wipe{height:22px;outline:1px solid #fff7}.fm:hover,.fm.on{opacity:1;outline:2px solid #fff}
+.fstrip{overflow:hidden}
+.fj{width:34px;height:34px;font-size:13px;background:var(--p2);color:var(--tx);border:1px solid var(--line)}
+.sctip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);background:#0b0716;border:1px solid #fff4;border-radius:6px;padding:2px 7px;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3}

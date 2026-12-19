@@ -600,7 +600,7 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
  el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
- el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;draw()});
+ el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;fightStrip();draw()});
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
  el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
@@ -1042,8 +1042,32 @@ function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio
  for(const sg of[1,-1]){sx.beginPath();sx.moveTo(0,m);lead.forEach((v,i)=>sx.lineTo(X(i*10),sg>0?Math.min(m,Y(v)):Math.max(m,Y(v))));sx.lineTo(W,m);sx.closePath();sx.fillStyle=(sg>0?C[0]:C[1])+'55';sx.fill()}
  sx.beginPath();lead.forEach((v,i)=>sx[i?'lineTo':'moveTo'](X(i*10),Y(v)));sx.strokeStyle='#fffc';sx.lineWidth=2*dpr;sx.stroke();
  for(const e of M.deaths){const k=bySlot[e.killer];if(!k)continue;sx.fillStyle=C[k.team];const x=X(e.t),up=k.team===0;sx.beginPath();sx.moveTo(x,up?8*dpr:Hh-8*dpr);sx.lineTo(x-3*dpr,up?15*dpr:Hh-15*dpr);sx.lineTo(x+3*dpr,up?15*dpr:Hh-15*dpr);sx.fill()}
- for(const e of OBJEV0){const x=X(e.t),c=C[e.taker],r=4*dpr;sx.fillStyle=c;sx.strokeStyle='#000c';sx.lineWidth=1.5*dpr;sx.beginPath();if(e.kind==='mid')sx.arc(x,m,r,0,7);else sx.rect(x-r,m-r,2*r,2*r);sx.fill();sx.stroke()}
+ for(const e of [...OBJEV0,...(LD.wev||[])]){const x=X(e.t),c=C[e.taker],r=4*dpr;sx.fillStyle=c;sx.strokeStyle='#000c';sx.lineWidth=1.5*dpr;sx.beginPath();if(e.kind==='mid')sx.arc(x,m,r,0,7);else sx.rect(x-r,m-r,2*r,2*r);sx.fill();sx.stroke()}
  sx.fillStyle='#fff';sx.fillRect(X(st.t)-1*dpr,0,2*dpr,Hh);sx.fillStyle='#c4bdd8';sx.font=`${11*dpr}px sans-serif`;for(let m2=0;m2<=DUR/60;m2+=5)sx.fillText(m2+':00',X(m2*60)+4*dpr,Hh-4*dpr);sx.fillText('Amber ahead in souls',4*dpr,13*dpr);sx.fillText('Sapphire ahead in souls',4*dpr,Hh-18*dpr)}
+// ---------- timeline: fight markers, fight jumps, hover time ----------
+// The fight label is a guess from who died and how many took part, so it always carries the "inferred" tag.
+const TEAMSZ=Math.max(...[0,1].map(t=>P.filter(p=>p.team===t).length));
+function fightKind(f){const dt=[0,0],pt=[0,0];f.ev.forEach(e=>{const v=SLOTS[e.victim];if(v)dt[v.team]++});f.part.forEach(s=>{const p=SLOTS[s];if(p)pt[p.team]++});const tot=dt[0]+dt[1];
+ if(Math.max(dt[0],dt[1])>=Math.max(3,TEAMSZ-1))return 'Wipe';
+ if(Math.min(pt[0],pt[1])>=3&&tot>=3)return 'Teamfight';
+ if(tot<=2&&(dt[0]===0||dt[1]===0))return 'Pick-off';
+ if(dt[0]>0&&dt[1]>0)return 'Trade';
+ return 'Skirmish'}
+const fkind=fights.map(fightKind);
+const fstrip=$('fstrip'),sctip=$('sctip');
+function fightAt(t){let b=-1,bd=1e9;fights.forEach((f,i)=>{const d=t<f.start?f.start-t:t>f.end?t-f.end:0;if(d<bd){bd=d;b=i}});return bd<=Math.max(8,DUR/300)?b:-1}
+function fightTip(i){const f=fights[i];return `${fmtT(f.start)} ${fkind[i]} (inferred): ${TN[0]} ${f.kills[0]} kills, ${TN[1]} ${f.kills[1]} kills${f.winner===null?'':', won by '+TN[f.winner]}. Click to jump there.`}
+function fightStrip(){$('fhead').innerHTML=fights.length?`<b>Fights</b> <span class="inf" title="The fight labels are guesses from who died and how many took part">inferred</span><span class="fh-btns"><button class="chip" id="pf2">Previous fight</button><button class="chip" id="nf2">Next fight</button></span><span class="muted">Taller marker = bigger fight (teamfight or wipe). Click one to jump there. Hover for details.</span>`:'';
+ fstrip.innerHTML=fights.map((f,i)=>{const c=f.winner===null?'#c4bdd8':C[f.winner];
+  return `<button class="fm k-${fkind[i].toLowerCase().replace('-','')}${st.fight===i?' on':''}" data-f="${i}" style="left:${f.start/DUR*100}%;width:${Math.max(0,(f.end-f.start))/DUR*100}%;--c:${c}" title="${esc(fightTip(i))}" aria-label="${esc(fightTip(i))}"></button>`}).join('')}
+function jumpFight(i){if(i<0||i>=fights.length)return;st.t=Math.max(0,fights[i].start-3);st.fight=i;fightStrip();draw()}
+function stepFight(d){let i=-1;if(d>0)i=fights.findIndex(f=>f.start-3>st.t+.5);else fights.forEach((f,k)=>{if(f.start-3<st.t-.5)i=k});if(i>=0)jumpFight(i)}
+fstrip.onclick=e=>{const b=e.target.closest('.fm');if(b)jumpFight(+b.dataset.f)};
+$('fhead').onclick=e=>{if(e.target.id==='pf2')stepFight(-1);if(e.target.id==='nf2')stepFight(1)};
+$('pf').onclick=()=>stepFight(-1);$('nf').onclick=()=>stepFight(1);
+if(!fights.length){$('pf').hidden=$('nf').hidden=true}
+sc.addEventListener('pointermove',e=>{const r=sc.getBoundingClientRect(),t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR)),i=fightAt(t);sctip.hidden=false;sctip.textContent=fmtT(t)+(i>=0?' · '+fkind[i]+' (inferred)':'');sctip.style.left=Math.max(30,Math.min(r.width-30,e.clientX-r.left))+'px'});
+sc.addEventListener('pointerleave',()=>{sctip.hidden=true});
 function scrub(e){const r=sc.getBoundingClientRect();st.t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR));draw()}
 let drag=0;sc.onpointerdown=e=>{drag=1;sc.setPointerCapture(e.pointerId);scrub(e)};sc.onpointermove=e=>drag&&scrub(e);sc.onpointerup=()=>drag=0;
 let last=0;function loop(ts){if(st.play){const dt=Math.min(.1,(ts-last)/1000);st.t+=dt*st.spd;if(st.t>=DUR){st.t=DUR;st.play=false;$('play').textContent='▶'}draw()}last=ts;requestAnimationFrame(loop)}
@@ -1068,7 +1092,7 @@ function setUI(){const c=st.cfg,seg=(key,rows)=>`<div class="seg full" data-k="$
 $('mset').onclick=e=>{const b=e.target.closest('.seg button'),c=st.cfg;if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;c[k]=['ring','trailAll'].includes(k)?v==='1':['color','names'].includes(k)?v:+v;applyCfg();setUI();draw();return}
  if(e.target.id==='msreset'){c.pc={};applyCfg();setUI();draw()}};
 $('mset').oninput=e=>{const i=e.target.closest('input[type=color]');if(!i)return;st.cfg.pc[+i.dataset.s]=i.value;applyCfg();draw()};
-setUI();applyCfg();
+setUI();applyCfg();fightStrip();
 if(Q.get('t'))st.t=+Q.get('t')*60;if(Q.get('trail'))st.trail=Q.get('trail');for(const b of $('trail').children)b.setAttribute('aria-pressed',b.dataset.v===st.trail);
 const win=M.result.find(r=>r.win==1);$('mi').textContent=`Match ${M.mid} · ${fmtT(DUR)} · ${win?TN[win.team]+' won':''} ${M.result.map(r=>r.score).join(' – ')}${MF&&MF.source?' · replay data from '+({companion:'your companion',box:'the shared box',archive:'the public archive'}[MF.source]||MF.source):''}`;
 addEventListener('resize',draw);selcard();pane();document.title='2DPS:MATCH '+M.mid;$('map').src=ctx.mapUrl;$('close').onclick=()=>{document.title='2DPS:CLOSE'};layerUI();if(Q.get('map')==='big')bigMap(true);setTimeout(loadLayers,50);requestAnimationFrame(t=>{last=t;draw();requestAnimationFrame(loop)});
