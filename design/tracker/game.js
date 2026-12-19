@@ -664,8 +664,8 @@ function replayInsights(p){const R=replayData();if(!R.ok)return[];const out=[],s
  if(worst&&worst.hit/worst.n<.25&&worst.hit>0)out.push({tone:'bad',src:'inferred',w:1.6,head:'Ability that rarely lands',text:`${CAT[worst.ab]?CAT[worst.ab].n:'An ability'}: only ${worst.hit} of ${worst.n} casts hit an enemy hero (${pct(worst.hit,worst.n)}%).`,short:`${CAT[worst.ab]?CAT[worst.ab].n:'an ability'} landed ${pct(worst.hit,worst.n)}%`});
  if(best&&best.hit/best.n>=.75)out.push({tone:'good',src:'inferred',w:1.2,head:'Ability that rarely misses',text:`${CAT[best.ab]?CAT[best.ab].n:'An ability'}: ${best.hit} of ${best.n} casts hit an enemy hero (${pct(best.hit,best.n)}%).`,short:`${CAT[best.ab]?CAT[best.ab].n:'an ability'} landed ${pct(best.hit,best.n)}%`});
  counterBuys(p.team).forEach(c=>{const nm=pname(c.en)+' ('+hname(c.en)+')';
-  if(!c.bought.length)out.push({tone:'bad',src:'inferred',w:3.4,head:'No counter-buy',text:`Played against ${esc(hname(c.en))} (${esc(pname(c.en))}), who got ${c.k} kills on your team. Nobody on your team bought ${joinOr(c.items)}, the usual answers to ${c.why}.`,short:`no counter to ${hname(c.en)}`});
-  else out.push({tone:'good',src:'inferred',w:1.4,head:'Countered '+esc(hname(c.en)),text:`${esc(hname(c.en))} got ${c.k} kills on your team, but ${c.bought.map(([n,sl])=>n+' ('+sl.map(x=>esc(pname(bySlot[x]))).join(', ')+')').join(' and ')} ${c.bought.length>1?'were':'was'} bought as an answer.`,short:`countered ${hname(c.en)}`})});
+  if(!c.bought.length)out.push({team:1,tone:'bad',src:'inferred',w:3.4,head:'No counter-buy',text:`Played against ${esc(hname(c.en))} (${esc(pname(c.en))}), who got ${c.k} kills on your team. Nobody on your team bought ${joinOr(c.items)}, the usual answer${c.items.length>1?'s':''} to ${c.why}.`,short:`no counter to ${hname(c.en)}`});
+  else out.push({team:1,tone:'good',src:'inferred',w:1.4,head:'Countered '+esc(hname(c.en)),text:`${esc(hname(c.en))} got ${c.k} kills on your team, but ${c.bought.map(([n,sl])=>n+' ('+sl.map(x=>esc(pname(bySlot[x]))).join(', ')+')').join(' and ')} ${c.bought.length>1?'were':'was'} bought as an answer.`,short:`countered ${hname(c.en)}`})});
  return out.sort((a,b)=>b.w-a.w)}
 const SRCTAG={seen:'seen in the replay',inferred:'inferred',cmp:'vs this match'};
 const tagHtml=x=>`<em class="rtag ${x.src}" title="${x.src==='seen'?'The replay or the game stats record this directly.':x.src==='cmp'?'Compared with the other players in this match.':'My reading of the data, not recorded directly.'}">${SRCTAG[x.src]}</em>`;
@@ -690,26 +690,96 @@ function coachInsights(p){const C0=coachData(),out=[],s=p.slot;
  const ULTC=h=>{const d=HERO_COUNTER[hname(h)];return d&&/ultimate/.test(d[1])?d:null};
  const dk=Object.keys(byHero).sort((a,b)=>byHero[b]-byHero[a])[0];
  if(dk!=null&&byHero[dk]>=2){const en=bySlot[dk],def=ULTC(en),mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n));const have=def?def[0].filter(n=>mine.has(n)):[];
-  out.push({tone:'bad',src:'inferred',w:3.2,head:`Killed by ${esc(hname(en))}'s ultimate`,text:`${byHero[dk]} of ${db.length} deaths were finished by ${esc(pname(en))}'s ultimate (the last hit before dying).${def?(have.length?` You had ${joinOr(have)}, so the timing is the lesson.`:` You bought none of ${joinOr(def[0])}, the usual answers to ${def[1]}.`):''}`})}
+  out.push({tone:'bad',src:'inferred',w:3.2,head:`Killed by ${esc(hname(en))}'s ultimate`,text:`${byHero[dk]} of ${db.length} deaths were finished by ${esc(pname(en))}'s ultimate (the last hit before dying).${def?(have.length?` You had ${joinOr(have)}, so the timing is the lesson.`:` You bought none of ${joinOr(def[0])}, the usual answer${def[0].length>1?'s':''} to ${def[1]}.`):''}`})}
  // repeatedly reached by one enemy ultimate (not always a death)
  const R=replayData();if(R.ok){const by=R.ultBy[s]||{},k=Object.keys(by).sort((a,b)=>by[b]-by[a])[0];
   if(k!=null&&by[k]>=3&&bySlot[k]&&(+k!==+dk||byHero[dk]<2)){const en=bySlot[k],def=ULTC(en),mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n)),have=def?def[0].filter(n=>mine.has(n)):[];
-   if(def&&!have.length)out.push({tone:'bad',src:'inferred',w:2.9,head:`Hit by ${esc(hname(en))}'s ultimate again and again`,text:`${esc(pname(en))}'s ultimate reached you ${by[k]} times and you bought none of ${joinOr(def[0])}, the usual answers to ${def[1]}.`})}}
+   if(def&&!have.length)out.push({tone:'bad',src:'inferred',w:2.9,head:`Hit by ${esc(hname(en))}'s ultimate again and again`,text:`${esc(pname(en))}'s ultimate reached you ${by[k]} times and you bought none of ${joinOr(def[0])}, the usual answer${def[0].length>1?'s':''} to ${def[1]}.`})}}
  const dl=db.length;const dr=rankIn(Object.fromEntries(P.map(q=>[q.slot,(metrics[q.slot]||{}).deaths||0])),s);
  if(dr.above<=1&&dr.v>=dr.med+3)out.push({tone:'bad',src:'cmp',w:2.4,head:'Most deaths in the match',text:`${dr.v} deaths against a match median of ${dr.med}. Each one is a respawn timer and lost souls.`});
  return out}
-function coachStory(p){const C0=coachData(),s=p.slot,parts=[];const x=stats(s)||{},m=metrics[s]||{};
+function coachStory(p){const C0=coachData(),s=p.slot,parts=[];const m=metrics[s]||{};
  const jr=rankIn(C0.camp,s),lr=rankIn(C0.lane,s),dmg=rankIn(Object.fromEntries(P.map(q=>[q.slot,q.final.hero_dmg||0])),s),dr=rankIn(Object.fromEntries(P.map(q=>[q.slot,(metrics[q.slot]||{}).deaths||0])),s);
  const style=jr.above<=3&&jr.v>jr.med*1.15?'a jungle-heavy farmer':lr.above<=3&&lr.v>lr.med*1.1?'a lane-focused farmer':'a balanced farmer';
  parts.push(`This match ${esc(pname(p))} played ${esc(hname(p))} as ${style}: ${Math.round(jr.v)} souls a minute from camps (median ${Math.round(jr.med)}) and ${Math.round(lr.v)} from lanes (median ${Math.round(lr.med)}).`);
  parts.push(`Hero damage ranked ${dmg.above+1} of ${P.length}. ${dr.v} deaths (match median ${dr.med})${m.deadPct?`, ${m.deadPct}% of the match spent dead`:''}.`);
  return parts.join(' ')}
-function coachCard(){const p=bySlot[st.sel];if(!p)return '';const all=coachInsights(p).concat(replayInsights(p)).sort((a,b)=>b.w-a.w),bad=all.filter(x=>x.tone==='bad').slice(0,6),good=all.filter(x=>x.tone==='good').slice(0,3);
- const li=a=>a.map(x=>`<li><b>${x.head}.</b> ${x.text} ${tagHtml(x)}</li>`).join('')||'<li class="muted">Nothing stands out.</li>';
- return `<section class="card sumcard coach" id="coachcard" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · what to work on, from this match's data · pick a player on the map to change</small></h2>
- <p class="coach-story">${coachStory(p)}</p>
- <div class="sum-cols"><div class="insight"><b>Work on this</b><ul>${li(bad)}</ul></div><div class="insight good"><b>Keep doing this</b><ul>${li(good)}</ul></div></div>
- <p class="muted sum-n">"vs this match" means compared with the other players in this game, not with outside averages. "Inferred" is my reading of the data. Some things cannot be known: which attack was parried, whether an ability was interrupted, and why a cast missed.</p></section>`}
+// ---- fights around the player, and rifts / the Mid-Boss: from the deaths record, the position data and the rift family ----
+const NEARF=6500,TOWERR=2200;
+const nearOwnTower=(p,t)=>towers.some(o=>o.team===p.team&&t<o.dead&&Math.hypot(px(p.slot,t)-(o.x*2*R-R),py(p.slot,t)-(R-o.y*2*R))<TOWERR);
+function fightCoach(p){const s=p.slot,out={joined:0,reach:0,missed:[],missedLost:[],joinedWon:0,joinedLost:0};
+ for(const f of fights){const mates=[...f.part].filter(x=>x!==s&&bySlot[x]&&bySlot[x].team===p.team).length;
+  if(f.part.has(s)){out.joined++;out.reach++;if(f.winner===p.team)out.joinedWon++;else if(f.winner===1-p.team)out.joinedLost++;continue}
+  if(mates<2||dead(s,f.start)||!isFinite(f.cx))continue;
+  if(Math.hypot(px(s,f.start)-f.cx,py(s,f.start)-f.cy)>NEARF||nearOwnTower(p,f.start))continue;
+  out.reach++;const m={f,res:f.winner===p.team?'won':f.winner===1-p.team?'lost':'drawn',dist:Math.hypot(px(s,f.start)-f.cx,py(s,f.start)-f.cy),mates};out.missed.push(m);if(m.res==='lost')out.missedLost.push(m)}
+ return out}
+function riftCoach(p){const s=p.slot,out={on:[],outnumbered:[],ok:!!LD.rift};if(!LD.rift)return out;const rr=Object.values(LD.rift).filter(r=>r&&r.x!=null);
+ const at=(t)=>{const r=LD.rift[t];if(!r||r.x==null||r.state!==1)return null;return r};
+ const dist=(r,t)=>Math.hypot(px(s,t)-(plotX(r.x)*2*R-R),py(s,t)-(R-plotY(r.y)*2*R));const secs={};
+ for(let t=0;t<=DUR;t++){const r=at(t);if(!r||dead(s,t))continue;if(dist(r,t)<2000)secs[r.num]=(secs[r.num]||0)+1}
+ const nums=[...new Set(rr.filter(r=>r.state===1).map(r=>r.num))];out.on=nums.map(n=>({num:n,secs:secs[n]||0,opened:Math.min(...rr.filter(r=>r.num===n&&r.state===1).map(r=>r.t))}));
+ for(const e of M.deaths){if(e.victim!==s)continue;const r=at(e.t)||at(e.t-1);if(!r||dist(r,e.t)>2500)continue;const own=p.team===0?r.n0:r.n1,en=p.team===0?r.n1:r.n0;if(en>own)out.outnumbered.push({t:e.t,own,en,num:r.num})}
+ return out}
+function midCoach(p){const s=p.slot,out=[];for(const m of (ctx.MID||[])){const T=m.destroyed_time_s;if(!T)continue;let near=0,alive=0;for(let t=Math.max(0,T-25);t<=T;t++){if(dead(s,t))continue;alive++;if(Math.hypot(px(s,t),py(s,t))<3500)near++}
+  out.push({t:T,alive,near,own:m.team_claimed===p.team})}return out}
+function coachPersonal(p){const s=p.slot,m=metrics[s]||{},C0=coachData(),out=[],T=t=>fmtT(t);
+ const med=f=>rankIn(Object.fromEntries(P.map(q=>[q.slot,f(q)])),s);
+ // fights near the player
+ const fc=fightCoach(p);
+ if(fc.missed.length>=2){const lost=fc.missedLost.length;out.push({tone:'bad',src:'inferred',w:3.5+lost*.3,head:'Missing fights that were close to you',jump:fc.missedLost[0]?fc.missedLost[0].f.start:fc.missed[0].f.start,
+  text:`${fc.missed.length} team fights started near you, with ${esc(fc.missed[0].mates>1?'two or more teammates':'teammates')} already in them, and you were not in them${lost?`. Your team lost ${lost} of those (${fc.missedLost.slice(0,4).map(x=>T(x.f.start)).join(', ')})`:''}. Your team fought without you. The data cannot tell if you were farming a wave, rotating or avoiding the fight.`,
+  fix:'When a fight starts within a few seconds of you and teammates are already in it, drop the camp or wave and join, unless the wave is under your own tower.'})}
+ else if(fc.missed.length===1&&fc.missedLost.length)out.push({tone:'bad',src:'inferred',w:2.6,head:'Missed a fight close to you',jump:fc.missedLost[0].f.start,text:`A fight at ${T(fc.missedLost[0].f.start)} started near you and your team lost it. You were not in it.`,fix:'Join fights that start near you.'});
+ if(fc.reach>=4&&fc.joined/fc.reach>=.75)out.push({tone:'good',src:'inferred',w:2.8,head:'You show up to fights',text:`You joined ${fc.joined} of the ${fc.reach} fights that were within reach of you (${pct(fc.joined,fc.reach)}%)${fc.joinedWon?`, and your team won ${fc.joinedWon} of them`:''}. Keep doing this.`});
+ else if(fights.length>=10){const fp=med(q=>(metrics[q.slot]||{}).fightPct||0);if(fp.above<=2&&fp.v>fp.med)out.push({tone:'good',src:'cmp',w:2,head:'In more fights than most',text:`You were in ${m.inF} of ${fights.length} fights (${m.fightPct}%), against a match median of ${fp.med}%.`})}
+ // rifts and mid-boss
+ const rc=riftCoach(p);
+ rc.outnumbered.slice(0,3).forEach((o,i)=>{if(i===0)out.push({tone:'bad',src:'seen',w:3.4,head:'Fighting on a Rift without your team',jump:o.t,text:`You died on a Rift at ${rc.outnumbered.map(x=>`${T(x.t)} (your team had ${x.own} on it, the enemy ${x.en})`).join(', ')}. Rifts are worth fighting for, but not into a fight you are outnumbered in.`,fix:'If you are on a Rift with fewer allies than enemies, back off and wait for the team. Rifts come back; dying alone gives the enemy a free fight.'})});
+ const onN=rc.on.filter(r=>r.secs>=8).length;
+ if(rc.ok&&rc.on.length>=2){if(onN>=Math.ceil(rc.on.length/2)&&onN>=2)out.push({tone:'good',src:'seen',w:2.2,head:'You contest the Rifts',text:`You spent time (8 s or more) on ${onN} of ${rc.on.length} Rifts. Keep fighting for them when your team is with you.`});
+  else if(onN===0)out.push({tone:'bad',src:'seen',w:2.1,head:'Ignoring the Rifts',text:`You were not on any of the ${rc.on.length} Rifts that opened (under 8 s each). Rifts are free pressure and souls.`,fix:'Check the Rift timer and be there when it opens, with your team.'})}
+ const mc=midCoach(p),miss=mc.filter(x=>x.alive>=10&&x.near<=2),take=mc.filter(x=>x.near>=10);
+ if(mc.length>=2&&miss.length>=Math.ceil(mc.length/2)+0&&miss.length>=2)out.push({tone:'bad',src:'inferred',w:2.3,head:'Not at the Mid-Boss',jump:miss[0].t-20,text:`You were alive but not near the middle for ${miss.length} of ${mc.length} Mid-Boss kills (${miss.map(x=>T(x.t)).join(', ')}). The boss pit is roughly the map centre, which is my estimate from where players stood.`,fix:'Be near the middle when your team starts the Mid-Boss; it is a big souls and buff swing.'});
+ else if(take.length>=2)out.push({tone:'good',src:'inferred',w:1.8,head:'You show up for the Mid-Boss',text:`You were near the middle for ${take.length} of ${mc.length} Mid-Boss kills.`});
+ // deaths
+ if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))out.push({tone:'bad',src:'seen',w:3.1,head:'Dying alone',text:`${m.alone} of your ${m.deaths} deaths came with no living teammate within ${fmtN(ALONE)} units.`,fix:'Stay within reach of a teammate when you push into the unknown. Solo deaths are the cheapest to fix.'});
+ const dd=med(q=>(metrics[q.slot]||{}).deadS||0);if(m.deadPct>=18||(dd.above<=1&&dd.v>=dd.med*1.3))out.push({tone:'bad',src:'seen',w:2.6,head:'A lot of time dead',text:`${m.deadPct}% of the match (${fmtT(m.deadS)}) on the death screen. The match median is ${fmtT(dd.med)}.`,fix:'Every death costs you the respawn time and the souls you were carrying. Trade less, retreat earlier.'});
+ const lo=med(q=>(metrics[q.slot]||{}).lost||0);if(m.lost>=1500&&m.lost>=lo.med*1.4)out.push({tone:'bad',src:'cmp',w:2.3,head:'Souls lost to dying',text:`${fmtK(m.lost)} souls lost to deaths, against a match median of ${fmtK(lo.med)}.`,fix:'Spend your souls before a fight; unspent souls are what you lose when you die.'});
+ if(m.topCell>=3)out.push({tone:'bad',src:'seen',w:2,head:'Dying in the same spot',text:`${m.topCell} deaths in the same area of the map.`,fix:'If a spot keeps killing you, stop walking through it alone.'});
+ if(m.firstDeaths>=3)out.push({tone:'bad',src:'seen',w:2.2,head:'First one down',text:`You were the first of your team to die in ${m.firstDeaths} fights.`,fix:'Let a tankier teammate take the first hit, or start the fight from further back.'});
+ const db=C0.deathBy[s]||[],kb={};db.forEach(d=>{kb[d.killer.slot]=(kb[d.killer.slot]||0)+1});const kk=Object.keys(kb).sort((a,b)=>kb[b]-kb[a])[0];
+ if(kk!=null&&kb[kk]>=3){const en=bySlot[kk],def=HERO_COUNTER[hname(en)],mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n)),have=def?def[0].filter(n=>mine.has(n)):[];
+  out.push({tone:'bad',src:'seen',w:3.3,head:`Dying to ${esc(hname(en))}`,text:`${esc(pname(en))} finished ${kb[kk]} of your ${db.length} deaths.${def?(have.length?` You had ${joinOr(have)}, so the lesson is timing and spacing.`:` You bought none of ${joinOr(def[0])}, the usual answer${def[0].length>1?'s':''} to ${def[1]}.`):''}`,fix:def&&!have.length?`Next time you play against ${hname(en)}, buy ${joinOr(def[0].slice(0,2))} early.`:`Keep more distance from ${hname(en)}, and do not fight them alone.`})}
+ // counter items: only if this player bought them
+ P.filter(q=>q.team!==p.team).forEach(en=>{const def=HERO_COUNTER[hname(en)];if(!def)return;const mine=new Set(((D.players[s]||{}).items||[]).map(i=>CAT[i[1]]&&CAT[i[1]].n)),have=def[0].filter(n=>mine.has(n));if(!have.length)return;
+  const k=M.deaths.filter(e=>e.killer===en.slot&&bySlot[e.victim]&&bySlot[e.victim].team===p.team).length;if(k>=4)out.push({tone:'good',src:'inferred',w:1.5,head:`Bought an answer to ${esc(hname(en))}`,text:`You bought ${joinOr(have)} against ${esc(hname(en))}, who got ${k} kills on your team.`})});
+ // aim, damage, KDA
+ const ac=med(q=>(metrics[q.slot]||{}).acc||0);if(m.acc!=null){if(m.acc>=ac.med+6)out.push({tone:'good',src:'cmp',w:1.7,head:'Good aim',text:`${m.acc}% of your shots hit, against a match median of ${ac.med}%.`});else if(m.acc<=ac.med-6&&m.acc>0)out.push({tone:'bad',src:'cmp',w:1.7,head:'Aim below the match',text:`${m.acc}% of your shots hit, against a match median of ${ac.med}%.`,fix:'Take fewer shots from long range and aim for the head when targets are still.'})}
+ const dm=med(q=>q.final.hero_dmg||0);if(dm.above<=2&&dm.v>0)out.push({tone:'good',src:'cmp',w:1.9,head:'High hero damage',text:`${fmtK(dm.v)} damage to heroes, rank ${dm.above+1} of ${P.length}.`});else if(dm.below<=2&&dm.v<dm.med*.6)out.push({tone:'bad',src:'cmp',w:1.9,head:'Low hero damage',text:`${fmtK(dm.v)} damage to heroes, against a match median of ${fmtK(dm.med)}.`,fix:'Look for more fights to join, and keep your abilities on cooldown for them.'});
+ const kd=med(q=>(q.final.kills+q.final.assists)/Math.max(1,q.final.deaths));if(kd.above<=2)out.push({tone:'good',src:'cmp',w:1.6,head:'Strong kills and assists',text:`${p.final.kills} kills, ${p.final.assists} assists, ${p.final.deaths} deaths.`});
+ // deaths that cost a tower
+ const cost=M.deaths.filter(e=>e.victim===s&&towers.some(o=>o.team===p.team&&o.dead>=e.t&&o.dead<=e.t+45));
+ if(cost.length>=2)out.push({tone:'bad',src:'inferred',w:2.5,head:'Deaths that cost towers',jump:cost[0].t,text:`${cost.length} of your deaths (${cost.slice(0,4).map(e=>T(e.t)).join(', ')}) were followed by your team losing a tower within 45 s.`,fix:'When your team is already stretched, a death is worth more to the enemy than a kill.'});
+ return out}
+const FIXES={'Ultimates that found nobody':'Use your ultimate when two or more enemies are close together, or on a target that cannot move.','Got parried a lot':'Do not melee into a player who is holding parry; poke or wait out the window.','Crowd controlled a lot':'Keep your distance from stun and slow heroes, and buy a counter item once it keeps happening.','No counter item':'If you keep getting locked down, buy a debuff answer (Unstoppable, Indomitable, Dispel Magic).','Ability that rarely lands':'Only use that ability when the target cannot dodge it.','Light on the jungle':'If your hero can jungle, take camps between fights.','Low lane income':'Do not leave lane waves behind; last hits are free souls.','Parries that missed':'Parry on a read, not a guess; a missed parry leaves you open.','Caught by enemy ultimates':'Watch for the enemy ultimate and keep distance when it is ready.'};
+function coachCard(){const p=bySlot[st.sel];if(!p)return '';
+ const all=coachPersonal(p).concat(coachInsights(p).filter(x=>!/^(Most deaths in the match)$/.test(x.head)),replayInsights(p)).filter(x=>!x.team).sort((a,b)=>b.w-a.w);
+ const seenH=new Set(),uniq=all.filter(x=>{if(seenH.has(x.head))return false;seenH.add(x.head);return true});
+ const bad=uniq.filter(x=>x.tone==='bad').slice(0,8),good=uniq.filter(x=>x.tone==='good').slice(0,6);
+ const fixes=[...new Set(bad.map(x=>x.fix||FIXES[x.head]).filter(Boolean))].slice(0,5);
+ const fc=fightCoach(p),won=M.result.find(r=>r.win==1),lostGame=won&&won.team!==p.team;
+ const moments=[...fc.missedLost.map(x=>({t:x.f.start,txt:`A fight started near you and your team lost it${x.mates>=2?` with ${x.mates} teammates already in it`:''}. You were not there.`})),
+  ...M.deaths.filter(e=>e.victim===p.slot&&towers.some(o=>o.team===p.team&&o.dead>=e.t&&o.dead<=e.t+45)).map(e=>({t:e.t,txt:`Death at ${fmtT(e.t)} (${deathRead(p.slot,e.t).toLowerCase()}), then your team lost a tower within 45 s.`})),
+  ...riftCoach(p).outnumbered.map(o=>({t:o.t,txt:`Death on a Rift at ${fmtT(o.t)}, your team had ${o.own} on it and the enemy ${o.en}.`}))].sort((a,b)=>a.t-b.t).slice(0,6);
+ const you=t=>t.replace(/^(Took|Earned|Spent|Put|Bought|Was) /,(m,v)=>'You '+({Took:'took',Earned:'earned',Spent:'spent',Put:'put',Bought:'bought',Was:'were'})[v]+' ').replace('Enemy ultimates reached them','Enemy ultimates reached you').replace('Took that much crowd control','You took that much crowd control').replace('Spent about','You spent about').replace('Put about','You put about');
+ const li=(a,tone)=>a.map(x=>`<li${x.jump!=null?` class="click" data-ot="${Math.max(0,Math.round(x.jump))}"`:''}><b>${x.head}.</b> ${you(x.text)} ${tagHtml(x)}</li>`).join('')||`<li class="muted">${tone==='bad'?'No clear weak spot in this match.':'Nothing stands out yet.'}</li>`;
+ return `<section class="card sumcard coach" id="coachcard" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · only about you, from this match's data · pick a player on the map to change</small></h2>
+ <p class="coach-story">${coachStory(p)}${lostGame?` Your team lost ${M.result.map(r=>r.score).join(' to ')}.`:won?` Your team won ${M.result.map(r=>r.score).join(' to ')}.`:''}</p>
+ <div class="sum-cols"><div class="insight bad"><b>What went wrong</b><ul>${li(bad,'bad')}</ul></div><div class="insight good"><b>What went well</b><ul>${li(good,'good')}</ul></div></div>
+ ${fixes.length?`<div class="insight"><b>What to do next game</b><ul>${fixes.map(f=>`<li>${f}</li>`).join('')}</ul></div>`:''}
+ ${moments.length?`<h3 class="sum-h">What could have changed the game <small>click one to jump the map</small></h3><ul class="sum-l">${moments.map(x=>`<li class="click" data-ot="${Math.max(0,x.t)}"><b>${fmtT(x.t)}</b> ${x.txt}</li>`).join('')}</ul>`:''}
+ <p class="muted sum-n">Tags: "seen in the replay" is recorded directly, "inferred" is my reading of positions and results, "vs this match" compares you with the other 11 players here (no outside averages). The data cannot tell whether you were farming, rotating or avoiding a fight, which attack was parried, or whether an ability was interrupted. Team-level points are on the Verdicts tab.</p></section>`}
 function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find(r=>r.win==1),won=win&&win.team===tm;
  const rg=[],rb=[]; // replay and jungle insights live in the Coach notes card above
  const li=a=>a.map(([h,t,tg])=>`<li><b>${h}.</b> ${t}${tg||''}</li>`).join('')||'<li class="muted">Nothing stands out in this category.</li>';
@@ -832,7 +902,7 @@ function loadLayers(){const want=LAYERS.map(l=>l[2]).filter(f=>f&&HAVE[f]);if(!w
   if(g.ziplines){const by={};for(const r of g.ziplines)(by[r.node]=by[r.node]||[]).push(r);LD.zip=Object.values(by).map(a=>a.sort((p,q)=>p.t-q.t))}
   if(g.fow){LD.seen=new Set(g.fow.map(r=>r.hero*100000+r.t))}
   worldLoad(g);
-  LD.ready=true;layerUI();draw();if(st.tab==='teams'||st.tab==='objectives')pane()}).catch(e=>{console.warn('map layers',e);LD.ready=true;LD.failed=true;layerUI()})}
+  LD.ready=true;layerUI();draw();if(st.tab==='teams'||st.tab==='objectives'||st.tab==='overview')pane()}).catch(e=>{console.warn('map layers',e);LD.ready=true;LD.failed=true;layerUI()})}
 function layerUI(){const box=$('layers');
  box.innerHTML=LAYERS.map(([k,l,f])=>{const miss=f&&!HAVE[f],wait=f&&!miss&&!LD.ready,why=miss?`Needs the replay's ${f} data, which this match doesn't have`:wait?'Loading…':'';
   return `<button class="chip" data-l="${k}" aria-pressed="${st.layers.has(k)&&!miss}" ${miss||wait?'disabled':''} title="${why}">${l}</button>`}).join('')+

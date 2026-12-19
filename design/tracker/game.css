@@ -247,3 +247,5 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .verdict li.vi.bad::marker{color:var(--loss)}.verdict li.vi.good::marker{color:var(--win)}
 
 .rtag.cmp{background:#1f2f45;color:#86b8ff}.coach-story{font-size:16px;line-height:1.5;margin:4px 0 10px}
+
+.insight.bad{border-color:var(--loss)}.coach .insight.bad b{color:var(--loss)}.coach li.click{cursor:pointer}
