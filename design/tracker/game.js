@@ -611,7 +611,7 @@ function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const
 // Items that answer stuns, silences, roots, knockdowns or other debuffs, matched to the game's class names in /assets/items (Dec 2026).
 // Confirmed on deadlock.wiki: Unstoppable, Dispel Magic (formerly Debuff Remover), Indomitable. Debuff Reducer is their upgrade base on the wiki too.
 // From guide sites only (deadlockhandbook.com counter-building, deadlockitembuilder.com): Counterspell, Reactive Barrier, Divine Barrier, Spellbreaker.
-// Not included: Knockdown and Cursed Relic (offence), Juggernaut (slow resist is a side effect), Metal Skin and the Shielding items (burst, not CC).
+// Offensive answers (Knockdown, Phantom Strike, Cursed Relic, Slowing Hex...) are matched per enemy hero in HERO_COUNTER below.
 const CC_COUNTER=['upgrade_unstoppable','upgrade_auto_cleanse','upgrade_reduce_debuff_duration','upgrade_counterspell','upgrade_vex_barrier','upgrade_debuff_reducer','upgrade_divine_barrier','upgrade_spellbreaker'];
 let _ri=null;
 function replayData(){if(_ri)return _ri;
@@ -628,6 +628,25 @@ function replayData(){if(_ri)return _ri;
  const counters={};P.forEach(p=>{const have=new Set();((D.players[p.slot]||{}).items||[]).forEach(i=>{const c=CAT[i[1]];if(c&&CC_COUNTER.includes(c.cls)&&!(i[3]>0))have.add(c.n)});counters[p.slot]=[...have]});
  return _ri={ok:true,ult,ultTaken,ultBy,per,cc,pt,pb,hard,counters}}
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+// Heroes and the items players commonly buy against them. Sources: deadlockhandbook.com/items/counter-building (Vindicta, Grey Talon, Lash,
+// Wraith, Haze), deadlockitembuilder.com FAQ (Seven, Bebop, Infernus), esportsinsider.com "counter every hero" (the rest). Community guides, not
+// the game's own data, so every line built from this is tagged inferred. Any one of the listed items counts as a counter.
+const HERO_COUNTER={
+ 'Vindicta':[['Knockdown','Phantom Strike'],'a flying hero'],'Grey Talon':[['Knockdown','Phantom Strike'],'a flying hero'],'Bebop':[['Knockdown','Phantom Strike'],'a hero that hooks and hovers'],
+ 'Holliday':[['Knockdown','Phantom Strike'],'a flying hero'],'Ivy':[['Knockdown','Phantom Strike','Counterspell'],'a flying hero with a big ultimate'],'Pocket':[['Knockdown','Phantom Strike','Counterspell'],'his ultimate and Affliction'],
+ 'Lash':[['Knockdown','Phantom Strike','Counterspell'],'his ultimate grab'],'Seven':[['Knockdown','Cursed Relic','Phantom Strike'],'a channelled ultimate'],
+ 'Dynamo':[['Knockdown'],'an ultimate you can cancel'],'McGinnis':[['Knockdown'],'an ultimate you can cancel'],'Mo & Krill':[['Knockdown'],'an ultimate you can cancel'],
+ 'Wraith':[['Unstoppable','Indomitable','Debuff Reducer'],'a lockdown ultimate'],'Haze':[['Disarming Hex','Counterspell','Metal Skin'],'sleep, fixation and bullet burst'],
+ 'Infernus':[['Dispel Magic','Disarming Hex'],'Afterburn and burst damage'],'Mirage':[['Dispel Magic','Disarming Hex'],'marks and burst damage'],'Paradox':[['Dispel Magic','Disarming Hex'],'a swap and wall'],
+ 'Lady Geist':[['Silence Wave','Silencer','Focus Lens'],'an ability-heavy caster'],'Yamato':[['Silence Wave','Silencer','Counterspell'],'an ability-heavy hero'],'Viscous':[['Silence Wave','Silencer','Focus Lens'],'an ability-heavy hero'],
+ 'Calico':[['Slowing Hex'],'a dashing hero'],'Apollo':[['Slowing Hex'],'a dashing hero'],'Celeste':[['Slowing Hex'],'a dashing hero'],'Shiv':[['Slowing Hex','Dispel Magic','Counterspell'],'slows and ultimates']};
+const COUNTER_KILLS=6;
+function counterBuys(team){const out=[];P.filter(p=>p.team!==team).forEach(en=>{const def=HERO_COUNTER[(H[en.hero]||{}).name];if(!def)return;
+  const k=M.deaths.filter(e=>e.killer===en.slot&&bySlot[e.victim]&&bySlot[e.victim].team===team).length;if(k<COUNTER_KILLS)return;
+  const bought={};P.filter(p=>p.team===team).forEach(p=>{((D.players[p.slot]||{}).items||[]).forEach(i=>{const c=CAT[i[1]];if(c&&def[0].includes(c.n))(bought[c.n]=bought[c.n]||new Set()).add(p.slot)})});
+  out.push({en,k,items:def[0],why:def[1],bought:Object.entries(bought).map(([n,s])=>[n,[...s]])})});
+ return out.sort((a,b)=>b.k-a.k)}
+const joinOr=a=>a.length<2?a.join(''):a.slice(0,-1).join(', ')+' or '+a[a.length-1];
 function replayInsights(p){const R=replayData();if(!R.ok)return[];const out=[],s=p.slot,peers=P.map(q=>q.slot);
  const u=R.ult[s];if(u&&u.n>=3){const r=u.hit/u.n;
   if(r<.5)out.push({tone:'bad',src:'inferred',w:3+(.5-r)*4,head:'Ultimates that found nobody',text:`${u.n-u.hit} of ${u.n} ultimates hit no enemy hero within ${WIN} s (${pct(u.hit,u.n)}% landed).`,short:`${u.n-u.hit} of ${u.n} ultimates hit no enemy hero`});
@@ -644,6 +663,9 @@ function replayInsights(p){const R=replayData();if(!R.ok)return[];const out=[],s
  const pa=(R.per[s]||[]).filter(o=>o.n>=15&&!o.ult);const worst=pa.slice().sort((a,b)=>a.hit/a.n-b.hit/b.n)[0],best=pa.slice().sort((a,b)=>b.hit/b.n-a.hit/a.n)[0];
  if(worst&&worst.hit/worst.n<.25&&worst.hit>0)out.push({tone:'bad',src:'inferred',w:1.6,head:'Ability that rarely lands',text:`${CAT[worst.ab]?CAT[worst.ab].n:'An ability'}: only ${worst.hit} of ${worst.n} casts hit an enemy hero (${pct(worst.hit,worst.n)}%).`,short:`${CAT[worst.ab]?CAT[worst.ab].n:'an ability'} landed ${pct(worst.hit,worst.n)}%`});
  if(best&&best.hit/best.n>=.75)out.push({tone:'good',src:'inferred',w:1.2,head:'Ability that rarely misses',text:`${CAT[best.ab]?CAT[best.ab].n:'An ability'}: ${best.hit} of ${best.n} casts hit an enemy hero (${pct(best.hit,best.n)}%).`,short:`${CAT[best.ab]?CAT[best.ab].n:'an ability'} landed ${pct(best.hit,best.n)}%`});
+ counterBuys(p.team).forEach(c=>{const nm=pname(c.en)+' ('+hname(c.en)+')';
+  if(!c.bought.length)out.push({tone:'bad',src:'inferred',w:3.4,head:'No counter-buy',text:`Played against ${esc(hname(c.en))} (${esc(pname(c.en))}), who got ${c.k} kills on your team. Nobody on your team bought ${joinOr(c.items)}, the usual answers to ${c.why}.`,short:`no counter to ${hname(c.en)}`});
+  else out.push({tone:'good',src:'inferred',w:1.4,head:'Countered '+esc(hname(c.en)),text:`${esc(hname(c.en))} got ${c.k} kills on your team, but ${c.bought.map(([n,sl])=>n+' ('+sl.map(x=>esc(pname(bySlot[x]))).join(', ')+')').join(' and ')} ${c.bought.length>1?'were':'was'} bought as an answer.`,short:`countered ${hname(c.en)}`})});
  return out.sort((a,b)=>b.w-a.w)}
 const SRCTAG={seen:'seen in the replay',inferred:'inferred'};
 const tagHtml=x=>`<em class="rtag ${x.src}" title="${x.src==='seen'?'The replay or the game stats record this directly.':'My reading of the data, not recorded directly.'}">${SRCTAG[x.src]}</em>`;
@@ -739,7 +761,7 @@ function replayAwardsCard(){const R=replayData();if(!R.ok)return `<section class
   ['Locked down','most hard crowd control taken',R.cc?best(p=>R.hard(R.cc.taken,p.slot),30):null,p=>`${Math.round(R.hard(R.cc.taken,p.slot))} s`,'inferred'],
   ['Crowd controller','most hard crowd control given',R.cc?best(p=>R.hard(R.cc.given,p.slot),30):null,p=>`${Math.round(R.hard(R.cc.given,p.slot))} s`,'inferred']].filter(x=>x[2]);
  return `<section class="card" id="rvcard"><h2>Replay verdicts <small>from hits, statuses and parries in the replay</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${T.map(([t,d,b,f,src])=>`<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${f(b)} ${tagHtml({src})}</span></div></div>`).join('')}</div>
- <h3 class="sum-h">Not possible with this data</h3><ul class="sum-l"><li>Which attack a parry stopped. <em class="rtag no">not possible</em></li><li>Whether an ability was interrupted, cancelled or blocked by Counterspell. The game logs no such event. <em class="rtag no">not possible</em></li><li>Why an ability missed (dodged, out of range, hit a wall). The replay only records hits. <em class="rtag no">not possible</em></li><li>Whether a counter item would have worked against the exact crowd control taken, or whether it was used at the right moment. Item buys are known, item uses are not tied to the crowd control. <em class="rtag no">not possible</em></li><li>Counter items for burst damage (Metal Skin, Spirit and Weapon Shielding) are not checked, only ones that answer crowd control and debuffs. The wiki confirms Unstoppable, Dispel Magic and Indomitable; Counterspell, Reactive Barrier, Divine Barrier and Spellbreaker come from community guide sites.</li></ul></section>`}
+ <h3 class="sum-h">Not possible with this data</h3><ul class="sum-l"><li>Which attack a parry stopped. <em class="rtag no">not possible</em></li><li>Whether an ability was interrupted, cancelled or blocked by Counterspell. The game logs no such event. <em class="rtag no">not possible</em></li><li>Why an ability missed (dodged, out of range, hit a wall). The replay only records hits. <em class="rtag no">not possible</em></li><li>Whether a counter item would have worked against the exact crowd control taken, or whether it was used at the right moment. Item buys are known, item uses are not tied to the crowd control. <em class="rtag no">not possible</em></li><li>Counter-buy lines use community guides for which item answers which hero (not the game's own data), and only check whether an item was bought, not whether it was used. Burst-damage items like Spirit and Weapon Shielding are not checked. The wiki confirms Unstoppable, Dispel Magic and Indomitable; Counterspell, Reactive Barrier, Divine Barrier and Spellbreaker come from community guide sites.</li></ul></section>`}
 function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out=[];
   if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))out.push(`<li>Died <b>alone ${m.alone} times</b> out of ${m.deaths}, with no living teammate within ${fmtN(ALONE)} units. <span>Worth staying closer to the group.</span></li>`);else if(m.deaths>0)out.push(`<li>${m.alone} of ${m.deaths} deaths came alone.${m.wiped?` ${m.wiped} came after the rest of the team was already down.`:''}</li>`);
   if(m.deadPct>=20)out.push(`<li>Spent <b>${m.deadPct}% of the match dead</b> (${fmtT(m.deadS)}). <span>That is a fifth of the game watching the death screen.</span></li>`);else out.push(`<li>Spent ${m.deadPct}% of the match dead (${fmtT(m.deadS)}).</li>`);
