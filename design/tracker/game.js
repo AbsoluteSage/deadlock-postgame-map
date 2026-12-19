@@ -607,7 +607,7 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
  el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>jumpTo(fights[+r.dataset.f].start-3,{f:+r.dataset.f}));
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
- el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
+ el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live();if(k==='souls')raceInit()}
 $('pane').addEventListener('click',e=>{const r=e.target.closest('#feed [data-kt]');if(r)jumpTo(+r.dataset.kt-3,{slot:+r.dataset.v})});
 function fbLive(){const e=document.getElementById('fb-k');if(e&&st.follow){const [k,d,a]=kdaAt(st.sel,Math.floor(st.t));e.textContent=k+' / '+d+' / '+a}}
 // Items held at second t: bought by then and not yet sold. Shop items only: the replay logs ability upgrade points in the same list, and those have another upgrade id.
@@ -921,10 +921,79 @@ function buysChart(s){const p=bySlot[s],dp=D.players[s]||{},buys=(dp.items||[]).
  return `<section class="card"><h2>${esc(pname(p))}: souls and purchases <small>dots are item purchases, hover for the name · dashed line is the team average</small></h2>
  <svg class="ch" viewBox="0 0 ${W} ${h}" role="img" aria-label="Souls over time with item purchases">${grid}${yl}<path d="${path(avgT)}" stroke="var(--mute)" class="ln" stroke-dasharray="6 5"/><path d="${path(own)}" stroke="${C[p.team]}" class="ln"/>${marks}</svg>
  <p class="muted" style="margin:6px 0 0">Colours: <span style="color:${SLOTCOL.weapon}">weapon</span>, <span style="color:${SLOTCOL.vitality}">vitality</span>, <span style="color:${SLOTCOL.spirit}">spirit</span>. Souls are sampled every 3 minutes and filled in between, so the line is smooth, not exact. Buying an item and the souls line moving are shown together, not as cause and effect.</p></section>`}
+// ---------- soul race (own code; the notes are made by soulrace.js, which only uses what the match record holds) ----------
+// Souls come second by second from the replay's board family when the match has it; otherwise from the 3-minute stat samples
+// filled in between (netAt), and the card says which one it is. Souls in the race = net worth, which is what the scoreboard shows.
+const ROWH=38,RACE={hl:new Set(),t:0,play:false,spd:60,notes:[],idx:0,raf:0,last:0,key:'',dirty:true,bub:{}};
+const RNET=(()=>{if(!(fam.board&&fam.board.length))return null;const a={};P.forEach(p=>a[p.slot]=new Array(DUR+1).fill(null));
+ for(const r of fam.board){const p=SLOTS[r.slot];if(!p||!a[p.slot]||r.net==null)continue;a[p.slot][Math.min(DUR,Math.max(0,Math.floor(r.t)))]=r.net}
+ for(const s in a){const x=a[s],f=x.find(v=>v!=null);if(f==null)return null;let c=f;for(let i=0;i<x.length;i++){if(x[i]==null)x[i]=c;else c=x[i]}}
+ return a})();
+const raceNet=(s,t)=>{t=Math.min(DUR,Math.max(0,t));if(!RNET)return netAt(s,t);const i=Math.floor(t),f=t-i,a=RNET[s];return f&&i<DUR?a[i]+(a[i+1]-a[i])*f:a[i]};
+const RMAX=Math.max(1,...P.map(p=>raceNet(p.slot,DUR)))*1.08;
+const SAMPLES=[...new Set(P.flatMap(p=>lastSamples(p.slot).map(x=>x.time_stamp_s)))];
+const raceEst=t=>!RNET&&!SAMPLES.some(x=>Math.abs(x-t)<=5);
+const raceTeam=(tm,t)=>P.filter(p=>p.team===tm).reduce((a,p)=>a+raceNet(p.slot,t),0);
+function raceExtra(){return [...OBJEV0,...(LD.wev||[])].map(e=>{
+ if(e.kind==='obj')return{t:e.t,kind:'obj',tag:'Structure',text:`${TN[e.taker]} destroys ${TN[e.lost]}'s ${e.name}`,team:e.taker,pri:2};
+ if(e.kind==='mid')return{t:e.t,kind:'mid',tag:'Mid-Boss',text:e.taker!==e.killer?`${TN[e.taker]} steals the Mid-Boss from ${TN[e.killer]}`:`${TN[e.taker]} takes the Mid-Boss and the Rejuvenator`,team:e.taker,pri:3};
+ if(e.kind==='idol')return{t:e.t,kind:'urn',tag:'Urn delivered',text:`${e.p?pname(e.p):TN[e.taker]} delivers the Idol (urn) for ${TN[e.taker]}`,slot:e.p?e.p.slot:null,team:e.taker,pri:3};
+ if(e.kind==='rift'&&e.taker!=null)return{t:e.t,kind:'rift',tag:'Rift',text:`${TN[e.taker]} captures Rift ${e.num}`,team:e.taker,pri:2};
+ return null}).filter(Boolean)}
+function raceNotes(){const key=(LD.wev?LD.wev.length:-1)+':'+(RNET?1:0);if(RACE.key!==key){RACE.key=key;
+  RACE.notes=SOULRACE.buildNotes({players:P.map(p=>({slot:p.slot,team:p.team,name:pname(p)})),deaths:M.deaths,net:raceNet,alive:(s,t)=>!dead(s,t),dur:DUR,teamName:TN,extra:raceExtra()})}
+ return RACE.notes}
+function raceCard(){const spd=[30,60,120,240];
+ return `<section class="card race" id="race"><h2>Soul race <small>${RNET?'souls second by second from the replay':'the match record saves souls every 3 minutes until 15:00, then every 5 minutes. Between saves the bars are estimates (straight line)'}</small></h2>
+ <div class="race-top"><button class="pl" id="rplay" aria-label="Play the race">▶</button><div class="clock" id="rclock"></div><div class="seg" id="rspd" role="group" aria-label="Race speed">${spd.map(v=>`<button data-v="${v}" aria-pressed="${v===RACE.spd}">${v}x</button>`).join('')}</div></div>
+ <div class="race-teams" id="rteams"></div>
+ <div class="race-hl"><span class="muted">Click players to highlight them.</span><button id="rclr" hidden>Clear highlights</button></div><div class="race-ban" id="rban" aria-live="polite"></div>
+ <div class="race-tr" id="rtrack" style="height:${P.length*ROWH}px">${P.map(p=>`<div class="rr" data-s="${p.slot}" tabindex="0" role="button" aria-pressed="false" title="Click to highlight" style="--c:${C[p.team]}"><span class="rk num"></span><img src="${icon(p)}" alt=""><span class="rn">${esc(pname(p))}<small>${esc(hname(p))}</small></span><div class="rb"><i class="rf"></i><b class="rv num"></b><span class="rg num"></span><em class="rbub"></em></div></div>`).join('')}</div>
+ <input type="range" id="rscrub" min="0" max="${DUR}" step="1" value="0" aria-label="Race time">
+ <div class="race-strip" id="rstrip" aria-label="Moments in the race"></div>
+ <div class="race-log" id="rlog"></div>
+ <p class="muted race-src">Notes only appear for things this match's record holds: kills and deaths (double kills and sprees are worked out from them: kills within ${12} s of each other, no death between), who leads in souls, structures, the Mid-Boss${LD.wev&&LD.wev.length?', the Idol (urn) and Rifts':''}. The record does not say which souls came from which kill or pickup${LD.wev&&LD.wev.length?'':', and this match has no urn data, so no urn notes are shown'}.</p></section>`}
+function raceLog(){const el=$('rlog');if(!el)return;const n=RACE.notes,out=[];for(let i=Math.min(RACE.idx,n.length)-1;i>=0&&out.length<7;i--)out.push(n[i]);
+ el.innerHTML=out.map(x=>`<div class="rl k-${x.kind}" style="--c:${x.team!=null?C[x.team]:'var(--mute)'}" data-t="${x.t}"><b class="num">${fmtT(x.t)}</b><span class="rt">${esc(x.tag)}</span><span>${esc(x.text)}</span></div>`).join('')||'<div class="muted">Press play. Moments from the match show up here as the race reaches them.</div>';
+ el.querySelectorAll('.rl[data-t]').forEach(r=>r.onclick=()=>{RACE.t=Math.max(0,+r.dataset.t-3);raceSeek()})}
+function raceShow(x){ // one note pops up: on the player's row if it has one, else on the banner
+ if(x.slot!=null&&bySlot[x.slot]){const row=document.querySelector(`#race .rr[data-s="${x.slot}"]`);if(row){const b=row.querySelector('.rbub');b.textContent=x.tag;b.className='rbub on k-'+x.kind;row.classList.remove('flash');void row.offsetWidth;row.classList.add('flash');
+   clearTimeout(RACE.bub[x.slot]);RACE.bub[x.slot]=setTimeout(()=>{b.classList.remove('on')},3400);return}}
+ const ban=$('rban');if(!ban)return;ban.style.setProperty('--c',x.team!=null?C[x.team]:'var(--mute)');ban.className='race-ban on k-'+x.kind;ban.innerHTML=`<b>${esc(x.tag)}</b> ${esc(x.text)}`;
+ clearTimeout(RACE.bub.ban);RACE.bub.ban=setTimeout(()=>{ban.classList.remove('on')},4200)}
+function raceFrame(){const t=RACE.t,rows={};document.querySelectorAll('#race .rr').forEach(r=>rows[r.dataset.s]=r);if(!$('rtrack'))return;
+ const ord=SOULRACE.order(P,raceNet,t),lead=raceNet(ord[0],t);
+ ord.forEach((s,i)=>{const r=rows[s],v=raceNet(s,t),d=dead(s,t);r.style.transform=`translateY(${i*ROWH}px)`;r.querySelector('.rk').textContent=i+1;r.querySelector('.rf').style.width=(v/RMAX*100).toFixed(2)+'%';
+  r.querySelector('.rv').textContent=fmtN(v);r.querySelector('.rg').textContent=d?'dead':i?'−'+fmtN(lead-v):'leader';r.classList.toggle('dead',d);r.classList.toggle('lead',i===0);r.classList.toggle('me',s===st.sel);const h=RACE.hl.has(s);r.classList.toggle('hl',h);r.setAttribute('aria-pressed',h)});$('race').classList.toggle('hasHl',RACE.hl.size>0);
+ const a=raceTeam(0,t),b=raceTeam(1,t),sh=a+b?a/(a+b)*100:50;
+ $('rteams').innerHTML=`<span style="color:${C[0]}">${TN[0]} <b class="num">${fmtN(a)}</b></span><div class="tb"><i style="width:${sh.toFixed(1)}%;background:${C[0]}"></i><i style="width:${(100-sh).toFixed(1)}%;background:${C[1]}"></i></div><span style="color:${C[1]}"><b class="num">${fmtN(b)}</b> ${TN[1]}</span><small class="num ${a>=b?'':'r'}">${a===b?'level':(a>b?TN[0]:TN[1])+' ahead by '+fmtN(Math.abs(a-b))}</small>`;
+ const est=raceEst(t);$('rtrack').classList.toggle('est',est);$('rclock').innerHTML=`${fmtT(t)} <small>of ${fmtT(DUR)}${est?' · estimated between saved samples':!RNET?' · saved sample':''}</small>`;$('rscrub').value=Math.floor(t);
+ if(t<DUR)RACE.fin=false;if(t>=DUR&&!RACE.fin){RACE.fin=true;const w=ord[0];raceShow({tag:'Finish',kind:'finish',text:`${pname(bySlot[w])} finishes first with ${fmtN(lead)} souls`,team:bySlot[w].team})}}
+function raceSeek(){const n=RACE.notes;let i=0;while(i<n.length&&n[i].t<=RACE.t)i++;RACE.idx=i;document.querySelectorAll('#race .rbub.on').forEach(b=>b.classList.remove('on'));const ban=$('rban');if(ban)ban.classList.remove('on');raceFrame();raceLog()}
+function raceLoop(ts){if(!$('race')){RACE.raf=0;return}
+ if(RACE.play){const dt=Math.min(.1,(ts-RACE.last)/1000);RACE.t=Math.min(DUR,RACE.t+dt*RACE.spd);const fired=[];while(RACE.idx<RACE.notes.length&&RACE.notes[RACE.idx].t<=RACE.t)fired.push(RACE.notes[RACE.idx++]);
+  // at fast speeds many notes fall in one frame: show the biggest few, the log keeps every one
+  fired.sort((x,y)=>y.pri-x.pri).slice(0,3).forEach(raceShow);if(fired.length)raceLog();
+  if(RACE.t>=DUR){RACE.play=false;$('rplay').textContent='▶'}raceFrame()}
+ else if(RACE.dirty){RACE.dirty=false;raceFrame()}
+ RACE.last=ts;RACE.raf=requestAnimationFrame(raceLoop)}
+function raceInit(){if(!$('race'))return;cancelAnimationFrame(RACE.raf);raceNotes();
+ const play=$('rplay');play.textContent=RACE.play?'❚❚':'▶';
+ play.onclick=()=>{if(!RACE.play&&RACE.t>=DUR){RACE.t=0;raceSeek()}RACE.play=!RACE.play;play.textContent=RACE.play?'❚❚':'▶';play.setAttribute('aria-label',RACE.play?'Pause the race':'Play the race')};
+ $('rspd').onclick=e=>{const b=e.target.closest('button');if(!b)return;RACE.spd=+b.dataset.v;for(const x of $('rspd').children)x.setAttribute('aria-pressed',x===b)};
+ const tgl=r=>{const s=+r.dataset.s;RACE.hl.has(s)?RACE.hl.delete(s):RACE.hl.add(s);$('rclr').hidden=!RACE.hl.size;RACE.dirty=true;raceFrame()};
+ $('rtrack').onclick=e=>{const r=e.target.closest('.rr');if(r)tgl(r)};
+ $('rtrack').onkeydown=e=>{if(e.key!=='Enter'&&e.key!==' ')return;const r=e.target.closest('.rr');if(r){e.preventDefault();tgl(r)}};
+ $('rclr').hidden=!RACE.hl.size;$('rclr').onclick=()=>{RACE.hl.clear();$('rclr').hidden=true;raceFrame()};
+ $('rscrub').oninput=e=>{RACE.t=+e.target.value;raceSeek()};
+ const strip=$('rstrip');strip.innerHTML=RACE.notes.filter(x=>x.pri>=2).map(x=>`<button class="rd k-${x.kind}" style="left:${x.t/DUR*100}%;--c:${x.team!=null?C[x.team]:'var(--mute)'}" data-t="${x.t}" title="${fmtT(x.t)} ${esc(x.text)}" aria-label="${fmtT(x.t)} ${esc(x.text)}"></button>`).join('')+Array.from({length:Math.floor(DUR/300)+1},(_,i)=>`<span class="ob-tick" style="left:${i*300/DUR*100}%">${i*5}:00</span>`).join('');
+ strip.onclick=e=>{const b=e.target.closest('.rd');if(!b)return;RACE.t=Math.max(0,+b.dataset.t-3);raceSeek()};
+ RACE.idx=0;while(RACE.idx<RACE.notes.length&&RACE.notes[RACE.idx].t<=RACE.t)RACE.idx++;
+ RACE.last=performance.now();raceFrame();raceLog();RACE.raf=requestAnimationFrame(raceLoop)}
 function souls(){const s=st.sel,p=bySlot[s],gs=(D.players[s]&&D.players[s].gold_sources||[]).filter(g=>g.gold>0).sort((a,b)=>b.gold-a.gold),tot=gs.reduce((a,g)=>a+g.gold,0)||1,sm=stats(s)||{};
  const all=P.map(q=>{const g=(D.players[q.slot]&&D.players[q.slot].gold_sources)||[],get=k=>(g.find(x=>x.s===k)||{gold:0}).gold;return{q,hero:get(1),lane:get(2),neu:get(3),boss:get(4),oth:g.reduce((a,x)=>a+x.gold,0)-get(1)-get(2)-get(3)-get(4),lost:(stats(q.slot)||{}).gold_death_loss||0,net:q.final.net}});
  const mx=Math.max(...all.map(a=>a.net),1);
- return `<section class="card"><h2>Pick a player</h2>${chipsHtml()}</section>
+ return raceCard()+`<section class="card"><h2>Pick a player</h2>${chipsHtml()}</section>
  <div class="row2"><section class="card"><h2>${pname(p)}: where the souls came from <small>${fmtN(tot)} souls counted</small></h2>${gs.map((g,i)=>`<div style="display:grid;grid-template-columns:150px 1fr 70px 44px;gap:8px;align-items:center;margin:5px 0"><span>${srcName(g.s)}</span><div class="bar"><i style="width:${pct(g.gold,gs[0].gold)}%;background:${SRCC[i%SRCC.length]}"></i></div><span class="num" style="text-align:right">${fmtN(g.gold)}</span><span class="num muted" style="text-align:right">${pct(g.gold,tot)}%</span></div>`).join('')}
  <p class="muted" style="margin:8px 0 0">Net worth at the end is ${fmtN(p.final.net)}. ${fmtN(tot)} (${pct(tot,p.final.net)}%) of it is traced to a named source; the rest comes from source ids the game data does not name, so it is not split here.</p>
  <div class="insight bad"><b>Lost to dying:</b> ${fmtN(sm.gold_death_loss||0)} souls (${pct(sm.gold_death_loss||0,tot)}% of what they earned).</div></section>
@@ -994,7 +1063,7 @@ function loadLayers(){const want=LAYERS.map(l=>l[2]).filter(f=>f&&HAVE[f]);if(!w
   if(g.ziplines){const by={};for(const r of g.ziplines)(by[r.node]=by[r.node]||[]).push(r);LD.zip=Object.values(by).map(a=>a.sort((p,q)=>p.t-q.t))}
   if(g.fow){LD.seen=new Set(g.fow.map(r=>r.hero*100000+r.t))}
   worldLoad(g);
-  LD.ready=true;layerUI();draw();if(st.tab==='teams'||st.tab==='objectives'||st.tab==='overview')pane()}).catch(e=>{console.warn('map layers',e);LD.ready=true;LD.failed=true;layerUI()})}
+  LD.ready=true;layerUI();draw();if(st.tab==='teams'||st.tab==='objectives'||st.tab==='overview'||st.tab==='souls')pane()}).catch(e=>{console.warn('map layers',e);LD.ready=true;LD.failed=true;layerUI()})}
 function layerUI(){const box=$('layers');
  box.innerHTML=LAYERS.map(([k,l,f])=>{const miss=f&&!HAVE[f],wait=f&&!miss&&!LD.ready,why=miss?`Needs the replay's ${f} data, which this match doesn't have`:wait?'Loading…':'';
   return `<button class="chip" data-l="${k}" aria-pressed="${st.layers.has(k)&&!miss}" ${miss||wait?'disabled':''} title="${why}">${l}</button>`}).join('')+

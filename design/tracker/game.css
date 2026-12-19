@@ -304,3 +304,53 @@ body.mapbig .fbox{display:none}
 #feed .click{cursor:pointer}#feed .click:hover{background:var(--p2)}
 
 .ov-items{white-space:normal}.ovi{display:inline-block;margin:1px 2px}.ovi img{width:24px;height:24px;border-radius:5px;box-shadow:0 0 0 2px var(--ic,transparent);display:block}
+/* soul race (Souls tab): flat, hard-edged, broadcast-scoreboard look. No gradients, no pills, one neutral control colour */
+.race{--rule:hsl(var(--bgh) 14% 24%)}
+.race-top{display:flex;align-items:center;gap:14px;margin-bottom:12px;flex-wrap:wrap}.race-top .clock{min-width:150px;font:700 30px/1 var(--disp);letter-spacing:.02em}.race-top .clock small{font:500 13px var(--ui);letter-spacing:0}
+.race .pl{border-radius:3px;background:var(--tx);color:var(--ink);width:44px;height:36px;font-size:15px}
+.race .seg{border-radius:3px;margin-left:auto}.race .seg button{border-radius:2px;font-family:var(--disp);font-size:15px;letter-spacing:.04em}.race .seg button[aria-pressed=true]{background:var(--tx);color:var(--ink);box-shadow:none}
+.race-teams{display:flex;align-items:center;gap:12px;margin-bottom:6px;font:700 20px var(--disp);letter-spacing:.03em;text-transform:uppercase;flex-wrap:wrap}.race-teams .tb{flex:1;min-width:120px;height:8px;display:flex;background:var(--rule)}.race-teams .tb i{display:block;transition:width .3s}
+.race-teams small{flex-basis:100%;color:var(--mute);font:500 13px var(--ui);text-transform:none;letter-spacing:0}
+.race-ban{min-height:30px;margin-bottom:8px;padding:5px 12px;background:var(--c,var(--line));color:#15110a;opacity:0;transition:opacity .25s;font-size:14px;font-weight:600}.race-ban.on{opacity:1}.race-ban b{font:700 15px var(--disp);text-transform:uppercase;letter-spacing:.06em;margin-right:8px}
+.race-tr{position:relative;border-top:1px solid var(--rule)}
+.rr{position:absolute;left:0;right:0;height:38px;display:grid;grid-template-columns:24px 32px 150px minmax(0,1fr);gap:10px;align-items:center;border-bottom:1px solid var(--rule);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+.rr .rk{font:700 18px var(--disp);color:var(--mute);text-align:right}.rr img{width:30px;height:30px;border-radius:2px;border:0;box-shadow:inset 0 0 0 2px var(--c);background:#000;transition:filter .3s}
+.rr .rn{font:700 17px/1 var(--disp);letter-spacing:.02em;text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rr .rn small{display:block;margin-top:2px;color:var(--mute);font:500 12px var(--ui);text-transform:none;letter-spacing:0}
+.rr .rb{position:relative;height:22px;background:none;overflow:visible}
+.rr .rf{position:absolute;left:0;top:0;bottom:0;background:var(--c);border-radius:0;transition:width .12s linear}
+.rr .rv{position:absolute;left:0;top:50%;transform:translateY(-50%);padding-left:8px;font:700 17px var(--disp);color:#15110a;letter-spacing:.02em}
+.rr .rg{position:absolute;right:0;top:50%;transform:translateY(-50%);font:600 13px var(--ui);color:var(--mute)}
+.rr.lead .rg{color:var(--tx);font:700 13px var(--disp);letter-spacing:.1em;text-transform:uppercase}.rr.lead .rn{color:var(--tx)}
+.rr.dead{opacity:.5}.rr.dead img{filter:grayscale(1)}.rr.dead .rg{color:var(--loss)}
+.rr .rbub{position:absolute;right:84px;top:50%;transform:translateY(-50%);opacity:0;pointer-events:none;background:var(--tx);color:#15110a;border-radius:0;padding:2px 9px;font:700 14px var(--disp);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;font-style:normal;transition:opacity .2s;z-index:2;border-left:4px solid var(--c)}
+.rr .rbub.on{opacity:1}
+.rr.flash .rb{animation:rflash 1.2s ease-out}@keyframes rflash{0%{box-shadow:0 0 0 3px var(--tx)}100%{box-shadow:0 0 0 0 transparent}}
+#rscrub{width:100%;margin:14px 0 0;accent-color:var(--tx)}
+.race-strip{position:relative;height:30px}.race-strip .rd{position:absolute;top:3px;width:8px;height:8px;margin-left:-4px;border-radius:0;background:var(--c);border:0;padding:0;cursor:pointer}.race-strip .rd.k-urn{background:#ffd34d;transform:rotate(45deg)}.race-strip .ob-tick{bottom:0}
+.race-log{display:flex;flex-direction:column;margin-top:4px;min-height:60px;border-top:1px solid var(--rule)}
+.rl{display:grid;grid-template-columns:54px 116px 1fr;gap:10px;align-items:baseline;padding:5px 2px;border-bottom:1px solid var(--rule);cursor:pointer;font-size:14px}.rl:hover{background:var(--p2)}.rl b{font:700 16px var(--disp);color:var(--mute)}.rl .rt{font:700 14px var(--disp);text-transform:uppercase;letter-spacing:.06em;color:var(--c)}.rl:first-child b{color:var(--tx)}
+.race-src{margin:10px 0 0;font-size:13px}
+@media(max-width:700px){.rr{grid-template-columns:18px 26px 70px minmax(0,1fr);gap:6px;height:36px}.rr img{width:26px;height:26px}.rr .rn{font-size:14px}.rr .rn small{display:none}.rr .rv{font-size:15px}.rr .rg{font-size:11px}.rl{grid-template-columns:44px 1fr}.rl .rt{display:none}.rr .rbub{right:52px;font-size:12px;padding:1px 6px}}
+@media(prefers-reduced-motion:reduce){.rr,.rr .rf,.race-teams .tb i,.rr .rbub,.race-ban{transition:none}.rr.flash .rb{animation:none}}
+.race-tr.est .rv::before{content:'~'}
+/* race: darker and cooler. Team colours only as muted fills; the leader is the one bright bar. */
+.race{--rule:hsl(var(--bgh) 14% 19%)}
+.rr .rf{background:color-mix(in srgb,var(--c) 38%,hsl(var(--bgh) 22% 12%))}
+.rr.lead .rf{background:color-mix(in srgb,var(--c) 78%,hsl(var(--bgh) 22% 12%))}
+.rr .rv{color:var(--tx);text-shadow:none;font-weight:600}
+.rr img{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--c) 55%,transparent)}
+.rr .rbub{background:hsl(var(--bgh) 20% 22%);color:var(--tx);border-left:3px solid var(--c)}
+.race-ban{background:var(--p2);color:var(--tx);border-left:4px solid var(--c)}.race-ban b{color:var(--mute)}
+.race-teams .tb i{opacity:.65}.race-teams>span{color:var(--tx)!important}.race-teams>span b{color:var(--tx)}
+.rl .rt{color:var(--mute)}.rl{border-left:3px solid var(--c);padding-left:8px}
+.race-strip .rd{background:color-mix(in srgb,var(--c) 60%,hsl(var(--bgh) 20% 20%))}
+.race .pl{background:hsl(var(--bgh) 18% 24%);color:var(--tx)}.race .seg button[aria-pressed=true]{background:hsl(var(--bgh) 18% 26%);color:var(--tx)}
+#rscrub{accent-color:hsl(var(--bgh) 12% 62%)}
+/* race: click to highlight. Everyone else is dimmed but stays readable (names and numbers keep full contrast, only the bar is softened) */
+.rr{cursor:pointer}.race-hl{display:flex;gap:12px;align-items:center;margin:0 0 8px;font-size:13px}.race-hl button{background:hsl(var(--bgh) 18% 24%);border:0;border-radius:3px;padding:3px 10px;font-size:13px}
+.race.hasHl .rr:not(.hl) .rf{opacity:.45}.race.hasHl .rr:not(.hl) img{opacity:.7}
+.race.hasHl .rr.hl{background:hsl(var(--bgh) 20% 15%);box-shadow:inset 3px 0 0 var(--c)}.race.hasHl .rr.hl .rf{background:var(--c)}.race.hasHl .rr.hl .rv{color:#15110a}.race.hasHl .rr.hl .rn{color:var(--tx)}
+.rr.hl .rg{color:var(--tx)}
+.rr.dead{opacity:.62}.rr.hl.dead{opacity:1}
+/* race colour rule: green = good (the leader), red = bad (behind, dead) */
+.race .rr .rg{color:var(--loss)}.race .rr.lead .rg{color:var(--win)}.race .rr.dead .rg{color:var(--loss)}.race .rr.hl .rg{color:var(--loss)}.race .rr.hl.lead .rg{color:var(--win)}
