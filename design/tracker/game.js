@@ -605,8 +605,47 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
 function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
  const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
+// ---------- player insights from the replay: shown on the Overview summary and in the Verdicts ----------
+// Each insight says where it came from: "seen" (the replay or the game's stats show it), or "inferred" (my reading of the data).
+// Some things cannot be known at all; Verdicts lists them under "Not possible".
+const CC_COUNTER=['upgrade_unstoppable','upgrade_counterspell','upgrade_debuff_reducer'];
+let _ri=null;
+function replayData(){if(_ri)return _ri;
+ if(!fam.casts||!(fam.heroHits||fam.heroStatus))return _ri={ok:false};
+ const isUlt=id=>!!(CAT[id]&&CAT[id].at==='ultimate'),enemy=(a,b)=>SLOTS[a]&&SLOTS[b]&&SLOTS[a].team!==SLOTS[b].team;
+ // enemy ultimates that reached each player: one per attacker, ability and victim, hits within 8 s of each other count once
+ const ev={};const add=(a,ab,v,t)=>{if(!isUlt(ab)||!enemy(a,v))return;const k=a+'|'+ab+'|'+v;(ev[k]=ev[k]||[]).push(t)};
+ (fam.heroHits||[]).forEach(r=>add(r.atk,r.ability,r.vic,r.t));(fam.heroStatus||[]).forEach(r=>{if(r.change===1&&r.dur_ms!==0)add(r.caster,r.ability,r.slot,r.t)});
+ const ultTaken={},ultBy={};Object.entries(ev).forEach(([k,a])=>{const [at,ab,v]=k.split('|').map(Number);a.sort((x,y)=>x-y);let last=-99,n=0;a.forEach(t=>{if(t-last>8)n++;last=t});
+  const vp=SLOTS[v],ap=SLOTS[at];if(!vp||!ap)return;ultTaken[vp.slot]=(ultTaken[vp.slot]||0)+n;const o=ultBy[vp.slot]=ultBy[vp.slot]||{};o[ap.slot]=(o[ap.slot]||0)+n});
+ const L=landData(),ult={},per={};L.rows.forEach(o=>{const u=ult[o.p.slot]=ult[o.p.slot]||{n:0,hit:0};if(o.ult){u.n+=o.n;u.hit+=o.hit}(per[o.p.slot]=per[o.p.slot]||[]).push(o)});
+ const cc=ccData(),pt=typeof parryTotals==='function'?parryTotals():null,pb=fam.abilityNotice?parriedBy():null;
+ const hard=(m,s)=>{const o=(m&&m[s])||{};return (o.S||0)+(o.K||0)+(o.M||0)+(o.R||0)};
+ const counters={};P.forEach(p=>{const have=new Set();((D.players[p.slot]||{}).items||[]).forEach(i=>{const c=CAT[i[1]];if(c&&CC_COUNTER.includes(c.cls)&&!(i[3]>0))have.add(c.n)});counters[p.slot]=[...have]});
+ return _ri={ok:true,ult,ultTaken,ultBy,per,cc,pt,pb,hard,counters}}
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:0;
+function replayInsights(p){const R=replayData();if(!R.ok)return[];const out=[],s=p.slot,peers=P.map(q=>q.slot);
+ const u=R.ult[s];if(u&&u.n>=3){const r=u.hit/u.n;
+  if(r<.5)out.push({tone:'bad',src:'inferred',w:3+(.5-r)*4,head:'Ultimates that found nobody',text:`${u.n-u.hit} of ${u.n} ultimates hit no enemy hero within ${WIN} s (${pct(u.hit,u.n)}% landed).`,short:`${u.n-u.hit} of ${u.n} ultimates hit no enemy hero`});
+  else if(r>=.8)out.push({tone:'good',src:'inferred',w:2,head:'Ultimates that land',text:`${u.hit} of ${u.n} ultimates hit an enemy hero (${pct(u.hit,u.n)}%).`,short:`${u.hit} of ${u.n} ultimates landed`})}
+ const ut=R.ultTaken[s]||0,uavg=avg(peers.map(x=>R.ultTaken[x]||0));
+ if(ut>=4&&ut>=uavg*1.4){const by=R.ultBy[s]||{},k=Object.keys(by).sort((a,b)=>by[b]-by[a])[0];out.push({tone:'bad',src:'seen',w:2.5,head:'Caught by enemy ultimates',text:`Enemy ultimates reached them ${ut} times (one ultimate can reach several heroes)${k!=null&&bySlot[k]?`, most often by ${pname(bySlot[k])} (${by[k]})`:''}. The match average is ${uavg.toFixed(1)}.`,short:`reached by enemy ultimates ${ut} times`})}
+ if(R.pb){const g=(R.pb[s]||{n:0}),top=g.by&&Object.keys(g.by).sort((a,b)=>g.by[b]-g.by[a])[0];if(g.n>=3)out.push({tone:'bad',src:'seen',w:2+g.n/3,head:'Got parried a lot',text:`Was stunned by an enemy parry ${g.n} times${top!=null&&bySlot[top]?`, ${g.by[top]} of them by ${pname(bySlot[top])}`:''}.`,short:`parried ${g.n} times`});}
+ if(R.pt&&R.pt[s]){const o=R.pt[s],all=o.ok+o.miss;if(all>=8&&o.ok/all<.3)out.push({tone:'bad',src:'seen',w:1.5,head:'Parries that missed',text:`${o.miss} of ${all} parries did not succeed (${pct(o.ok,all)}% success, from the game's stats).`,short:`${o.miss} of ${all} parries missed`});
+  else if(all>=6&&o.ok/all>=.5)out.push({tone:'good',src:'seen',w:1.5,head:'Good parries',text:`${o.ok} of ${all} parries succeeded (${pct(o.ok,all)}%, from the game's stats).`,short:`${o.ok} of ${all} parries succeeded`})}
+ if(R.cc){const tk=R.hard(R.cc.taken,s),gv=R.hard(R.cc.given,s),tavg=avg(peers.map(x=>R.hard(R.cc.taken,x)));
+  if(tk>=40&&tk>=tavg*1.4){out.push({tone:'bad',src:'inferred',w:2+tk/60,head:'Crowd controlled a lot',text:`Spent about ${Math.round(tk)} s stunned, silenced, rooted or knocked down by enemies. The match average is ${Math.round(tavg)} s.`,short:`${Math.round(tk)} s of hard crowd control taken`});
+   const have=R.counters[s]||[];out.push({tone:have.length?'good':'bad',src:'inferred',w:have.length?1:2.2,head:have.length?'Had a counter item':'No counter item',text:have.length?`Bought ${have.join(', ')} while taking that much crowd control.`:`Took that much crowd control and bought none of Unstoppable, Counterspell or Debuff Reducer. These are my picks for CC counters, and the replay cannot say whether one would have fit the build.`,short:have.length?`had ${have.join(', ')}`:'no CC counter item bought'})}
+  const gavg=avg(peers.map(x=>R.hard(R.cc.given,x)));if(gv>=40&&gv>=gavg*1.4)out.push({tone:'good',src:'inferred',w:1.8,head:'Locks enemies down',text:`Put about ${Math.round(gv)} s of stun, silence, root or knockdown on enemies. The match average is ${Math.round(gavg)} s.`,short:`${Math.round(gv)} s of hard CC given`})}
+ const pa=(R.per[s]||[]).filter(o=>o.n>=15&&!o.ult);const worst=pa.slice().sort((a,b)=>a.hit/a.n-b.hit/b.n)[0],best=pa.slice().sort((a,b)=>b.hit/b.n-a.hit/a.n)[0];
+ if(worst&&worst.hit/worst.n<.25&&worst.hit>0)out.push({tone:'bad',src:'inferred',w:1.6,head:'Ability that rarely lands',text:`${CAT[worst.ab]?CAT[worst.ab].n:'An ability'}: only ${worst.hit} of ${worst.n} casts hit an enemy hero (${pct(worst.hit,worst.n)}%).`,short:`${CAT[worst.ab]?CAT[worst.ab].n:'an ability'} landed ${pct(worst.hit,worst.n)}%`});
+ if(best&&best.hit/best.n>=.75)out.push({tone:'good',src:'inferred',w:1.2,head:'Ability that rarely misses',text:`${CAT[best.ab]?CAT[best.ab].n:'An ability'}: ${best.hit} of ${best.n} casts hit an enemy hero (${pct(best.hit,best.n)}%).`,short:`${CAT[best.ab]?CAT[best.ab].n:'an ability'} landed ${pct(best.hit,best.n)}%`});
+ return out.sort((a,b)=>b.w-a.w)}
+const SRCTAG={seen:'seen in the replay',inferred:'inferred'};
+const tagHtml=x=>`<em class="rtag ${x.src}" title="${x.src==='seen'?'The replay or the game stats record this directly.':'My reading of the data, not recorded directly.'}">${SRCTAG[x.src]}</em>`;
 function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find(r=>r.win==1),won=win&&win.team===tm;
- const li=a=>a.map(([h,t])=>`<li><b>${h}.</b> ${t}</li>`).join('')||'<li class="muted">Nothing stands out in this category.</li>';
+ const RI=replayInsights(p),rg=RI.filter(x=>x.tone==='good').slice(0,2),rb=RI.filter(x=>x.tone==='bad').slice(0,2);
+ const li=a=>a.map(([h,t,tg])=>`<li><b>${h}.</b> ${t}${tg||''}</li>`).join('')||'<li class="muted">Nothing stands out in this category.</li>';
  const sw=S.swings.map(o=>`<li class="click" data-ot="${o.x.start}"><b>${fmtT(o.x.start)}</b> ${isFinite(o.x.cx)?region(o.x.cx,o.x.cy):''}: ${kn(o.x.kills[tm])} for ${TN[tm]}, ${o.x.kills[1-tm]} against. Souls lead moved <b class="${o.sw>=0?'up':'dn'}">${sgn(o.sw)}</b> over that 3-minute stretch.</li>`).join('')||'<li class="muted">No fight sits in a 3-minute stretch where the souls lead moved by 1k or more.</li>';
  const hi=[];if(S.best)hi.push(`<li class="click" data-ot="${S.best.x.start}"><b>Best fight.</b> ${fmtT(S.best.x.start)}: ${kn(S.best.x.kills[tm])} to ${S.best.x.kills[1-tm]} with ${pname(p)} in it.</li>`);
  if(S.swings.length){const b=S.swings.slice().sort((a,c)=>Math.abs(c.sw)-Math.abs(a.sw))[0];hi.push(`<li class="click" data-ot="${b.x.start}"><b>Biggest souls swing.</b> ${sgn(b.sw)} for ${TN[tm]} in the 3 minutes around ${fmtT(b.x.start)}.</li>`)}
@@ -614,7 +653,7 @@ function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find
  if(S.costly)hi.push(`<li class="click" data-ot="${S.costly[0]}"><b>Longest wait to respawn.</b> ${fmtT(S.costly[0])}: dead for ${S.costly[2]} s (${deathRead(p.slot,S.costly[0]).toLowerCase()}).</li>`);
  const focus=S.better[0]?`Start with: ${S.better[0][0].toLowerCase()}. ${S.better[0][1]}`:'No clear weak spot in this match. Keep doing what you were doing.';
  return `<section class="card sumcard" style="--c:${C[tm]}"><h2>Match summary <small>${esc(pname(p))} · ${hname(p)}, ${TN[tm]}${won?' won':win?' lost':''} ${M.result.map(r=>r.score).join(' to ')} · pick a player on the map to change this</small></h2>
- <div class="sum-cols"><div class="insight good"><b>What went well</b><ul>${li(S.good)}</ul></div><div class="insight"><b>What could improve</b><ul>${li(S.better)}</ul></div></div>
+ <div class="sum-cols"><div class="insight good"><b>What went well</b><ul>${li(S.good.concat(rg.map(x=>[x.head,x.text,' '+tagHtml(x)])))}</ul></div><div class="insight"><b>What could improve</b><ul>${li(S.better.concat(rb.map(x=>[x.head,x.text,' '+tagHtml(x)])))}</ul></div></div>
  <div class="insight"><b>One thing to focus on</b> ${focus}</div>
  <h3 class="sum-h">Turning points <small>click one to jump the map</small></h3><ul class="sum-l">${sw}</ul>
  ${hi.length?`<h3 class="sum-h">Highlights</h3><ul class="sum-l">${hi.join('')}</ul>`:''}
@@ -686,6 +725,17 @@ function damage(){const s=st.sel,p=bySlot[s],list=(D.dmgSrc[s]||[]).slice().sort
  <section class="card"><h2>Who hurt whom <small>damage between heroes over the whole match, rows hit columns</small></h2><div style="overflow:auto"><table class="matrix"><thead><tr><th></th>${P.map(q=>`<th><img src="${icon(q)}" style="width:26px;height:26px;border-radius:50%;border:2px solid ${C[q.team]}" title="${pname(q)}"></th>`).join('')}<th>Total</th></tr></thead><tbody>${P.map((a,i)=>`<tr><td class="l">${who(a)}</td>${mat[i].map((v,j)=>{const same=a.team===P[j].team;return `<td class="num" style="background:${v&&!same?`hsl(${a.team?215:35} 70% ${18+v/mm*34}%)`:'transparent'};color:${same?'#6f6890':'inherit'}">${v?fmtK(v):''}</td>`}).join('')}<td class="num"><b>${fmtK(mat[i].reduce((x,y,j)=>x+(P[j].team!==a.team?y:0),0))}</b></td></tr>`).join('')}</tbody></table></div>
  <p class="muted" style="margin:10px 0 0;font-size:13px">The game records this grid every 3 minutes, so it shows totals and sources but not single fights.</p></section>`}
 function locked(t,d){return `<section class="card"><h2>${t}</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">${d}.</p><p class="muted" style="margin:0">This view needs the replay file, which the game's match data does not include. It shows up on the replay version of the page when a replay is available for this match.</p></section>`}
+function replayAwardsCard(){const R=replayData();if(!R.ok)return `<section class="card"><h2>Replay verdicts</h2><p class="muted" style="margin:0">This match has no replay hits or casts, so the replay-based verdicts are skipped. Read the replay again with the current helper to add them.</p></section>`;
+ const best=(f,min)=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];return b&&f(b)>=min?b:null};
+ const rate=p=>{const u=R.ult[p.slot];return u&&u.n>=3?1-u.hit/u.n:-1};
+ const T=[['Ult whiffer','most ultimates that hit nobody',best(rate,.01),p=>`${R.ult[p.slot].n-R.ult[p.slot].hit} of ${R.ult[p.slot].n}`,'inferred'],
+  ['Ult magnet','reached by the most enemy ultimates',best(p=>R.ultTaken[p.slot]||0,3),p=>`${R.ultTaken[p.slot]} times`,'seen'],
+  ['Parry wall','most successful parries',R.pt?best(p=>R.pt[p.slot].ok,3):null,p=>`${R.pt[p.slot].ok}`,'seen'],
+  ['Got parried','stunned by the most enemy parries',R.pb?best(p=>(R.pb[p.slot]||{}).n||0,3):null,p=>`${R.pb[p.slot].n} times`,'seen'],
+  ['Locked down','most hard crowd control taken',R.cc?best(p=>R.hard(R.cc.taken,p.slot),30):null,p=>`${Math.round(R.hard(R.cc.taken,p.slot))} s`,'inferred'],
+  ['Crowd controller','most hard crowd control given',R.cc?best(p=>R.hard(R.cc.given,p.slot),30):null,p=>`${Math.round(R.hard(R.cc.given,p.slot))} s`,'inferred']].filter(x=>x[2]);
+ return `<section class="card" id="rvcard"><h2>Replay verdicts <small>from hits, statuses and parries in the replay</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${T.map(([t,d,b,f,src])=>`<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${f(b)} ${tagHtml({src})}</span></div></div>`).join('')}</div>
+ <h3 class="sum-h">Not possible with this data</h3><ul class="sum-l"><li>Which attack a parry stopped. <em class="rtag no">not possible</em></li><li>Whether an ability was interrupted, cancelled or blocked by Counterspell. The game logs no such event. <em class="rtag no">not possible</em></li><li>Why an ability missed (dodged, out of range, hit a wall). The replay only records hits. <em class="rtag no">not possible</em></li><li>Whether a counter item would have worked against the exact crowd control taken. <em class="rtag no">not possible</em></li></ul></section>`}
 function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out=[];
   if(m.deaths>=3&&m.alone>=Math.ceil(m.deaths/2))out.push(`<li>Died <b>alone ${m.alone} times</b> out of ${m.deaths}, with no living teammate within ${fmtN(ALONE)} units. <span>Worth staying closer to the group.</span></li>`);else if(m.deaths>0)out.push(`<li>${m.alone} of ${m.deaths} deaths came alone.${m.wiped?` ${m.wiped} came after the rest of the team was already down.`:''}</li>`);
   if(m.deadPct>=20)out.push(`<li>Spent <b>${m.deadPct}% of the match dead</b> (${fmtT(m.deadS)}). <span>That is a fifth of the game watching the death screen.</span></li>`);else out.push(`<li>Spent ${m.deadPct}% of the match dead (${fmtT(m.deadS)}).</li>`);
@@ -693,9 +743,10 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
   if(fights.length)out.push(`<li>Joined <b>${m.inF} of ${fights.length} fights</b> (${m.fightPct}%), started ${m.firstStrikes}, was the first of their team to go down ${m.firstDeaths} ${m.firstDeaths===1?"time":"times"}.</li>`);
   if(m.acc!=null)out.push(`<li>Aim: <b>${m.acc}%</b> of shots hit.</li>`);
   if(m.lost)out.push(`<li>Lost <b>${fmtK(m.lost)} souls</b> to dying.</li>`);
+  replayInsights(p).forEach(x=>out.push(`<li class="vi ${x.tone}"><b>${x.head}.</b> ${x.text} ${tagHtml(x)}</li>`));
   return out.join('')};
  const aw=[['Lone wolf','most deaths while alone',p=>metrics[p.slot].alone],['Respawn enjoyer','most time spent dead',p=>metrics[p.slot].deadS],['Sharpshooter','best shot accuracy',p=>metrics[p.slot].acc||0],['Soul donor','lost the most souls to deaths',p=>metrics[p.slot].lost]];
- return `<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];if(!f(b))return '';return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
+ return replayAwardsCard()+`<section class="card"><h2>Crew awards <small>computed from this match</small></h2><div class="tiles" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${aw.map(([t,d,f])=>{const b=P.slice().sort((x,y)=>f(y)-f(x))[0];if(!f(b))return '';return `<div class="award" style="--c:${C[b.team]}"><img src="${icon(b)}" alt=""><div><b>${t}</b><span>${pname(b)} · ${d}: ${t==='Respawn enjoyer'?fmtT(f(b)):t==='Soul donor'?fmtK(f(b)):t==='Sharpshooter'?f(b)+'%':f(b)}</span></div></div>`}).join('')}</div></section>
  <section class="card"><h2>Everyone's verdict</h2>${P.map(p=>`<div class="verdict" style="--c:${C[p.team]}"><img src="${icon(p)}" alt=""><div><b>${pname(p)}</b> <span class="muted">${hname(p)} · ${TN[p.team]}</span><ul>${L(p)}</ul></div></div>`).join('')}</section>`}
 // ---------- map layers ----------
 // Replay families are written in a frame shifted from the map's; world = row - shift (the manifest carries the shift).
