@@ -603,7 +603,7 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;fightStrip();draw()});
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
  el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
-function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
+function live(){if(st.tab!=='overview')return;wcLive();const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
  const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
 // ---------- player insights from the replay: shown on the Overview summary and in the Verdicts ----------
@@ -836,11 +836,34 @@ function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find
  <h3 class="sum-h">Turning points <small>click one to jump the map</small></h3><ul class="sum-l">${sw}</ul>
  ${hi.length?`<h3 class="sum-h">Highlights</h3><ul class="sum-l">${hi.join('')}</ul>`:''}
  <p class="muted sum-n">Built from match totals and positions. It describes what was around, not why it happened.</p></section>`}
+// ---------- win chance estimate from the soul lead ----------
+// Not a prediction model. It only turns "how far ahead in souls" into a number with one fixed curve, so it is tagged inferred.
+const wcP=t=>{const a=teamNet(0,t),b=teamNet(1,t),tot=Math.max(1,a+b);return 1/(1+Math.exp(-18*(a-b)/tot))};
+function wcSwing(){let best=null;fights.forEach((f,i)=>{const b0=Math.floor(f.start/180)*180,b1=Math.min(DUR,b0+180),sw=wcP(b1)-wcP(b0);if(!best||Math.abs(sw)>Math.abs(best.sw)||(Math.abs(sw)===Math.abs(best.sw)&&f.kills[0]+f.kills[1]>fights[best.i].kills[0]+fights[best.i].kills[1]))best={i,sw,b0,b1}});
+ if(best){const same=fights.map((f,i)=>({f,i})).filter(o=>Math.floor(o.f.start/180)*180===best.b0).sort((a,b)=>(b.f.kills[0]+b.f.kills[1])-(a.f.kills[0]+a.f.kills[1]))[0];best.i=same.i}return best}
+function winCard(){const W=1040,H=190,pl=40,pr=14,tp=12,bt=24,xs=t=>pl+t/DUR*(W-pl-pr),ys=p=>tp+(1-p)*(H-tp-bt),ts=[];for(let t=0;t<=DUR;t+=10)ts.push(t);if(ts[ts.length-1]!==DUR)ts.push(DUR);
+ const pts=ts.map(t=>[xs(t),ys(wcP(t))]),line=pts.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(''),mid=ys(.5);
+ const up=`${line}L${xs(DUR)} ${mid}L${xs(0)} ${mid}Z`;
+ const grid=[0,.25,.5,.75,1].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${ys(v)}" y2="${ys(v)}" stroke="#ffffff${v===.5?'44':'14'}"/><text x="4" y="${ys(v)+4}" fill="#c4bdd8" font-size="11">${Math.round(v*100)}%</text>`).join('')+Array.from({length:Math.floor(DUR/300)+1},(_,i)=>`<text x="${xs(i*300)+2}" y="${H-6}" fill="#c4bdd8" font-size="11">${i*5}:00</text>`).join('');
+ const sw=wcSwing(),f=sw&&fights[sw.i],fx=f?xs(f.start):0;
+ const end=wcP(DUR);const now=Math.round(wcP(Math.floor(st.t))*100);
+ return `<section class="card wc"><h2>Win chance, from the soul lead <span class="inf">estimate</span></h2>
+ <p class="muted">${esc(TN[0])} win chance if the only thing that mattered was souls. One fixed curve, no match history behind it. It is not a prediction model. Towers, Mid-Boss and who is alive are not counted.</p>
+ <svg viewBox="0 0 ${W} ${H}" width="100%" class="wc-svg" role="img" aria-label="Win chance estimate over the match">
+  <clipPath id="wcu"><rect x="${pl}" y="${tp}" width="${W-pl-pr}" height="${mid-tp}"/></clipPath><clipPath id="wcd"><rect x="${pl}" y="${mid}" width="${W-pl-pr}" height="${H-bt-mid}"/></clipPath>
+  ${grid}<path d="${up}" fill="${C[0]}55" clip-path="url(#wcu)"/><path d="${up}" fill="${C[1]}55" clip-path="url(#wcd)"/>
+  <path d="${line}" fill="none" stroke="#fffc" stroke-width="2"/>
+  <text x="${pl+6}" y="${tp+12}" fill="${C[0]}" font-size="11">${TN[0]} ahead</text><text x="${pl+6}" y="${H-bt-6}" fill="${C[1]}" font-size="11">${TN[1]} ahead</text>
+  ${f?`<g class="wc-sw" data-ot="${f.start}" style="cursor:pointer"><line x1="${fx}" x2="${fx}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${fx}" cy="${ys(wcP(f.start))}" r="6" fill="#fff" stroke="#0e0b1a" stroke-width="2"/><title>Biggest swing (inferred): the fight at ${fmtT(f.start)}. Click to jump the map there.</title></g>`:''}
+  <line id="wc-cur" x1="${xs(st.t)}" x2="${xs(st.t)}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-opacity=".5"/>
+ </svg>
+ <p class="wc-foot"><span>At the clock now: <b id="wc-now">${now}%</b> ${esc(TN[0])}</span>${f?`<button class="chip" data-ot="${f.start}">Biggest swing: ${fkind[sw.i]} at ${fmtT(f.start)} <span class="inf">inferred</span></button>`:''}<span class="muted">Souls are only sampled every 3 minutes, so the swing is the 3-minute stretch the fight sits in.</span></p></section>`}
+function wcLive(){const c=document.getElementById('wc-cur');if(!c)return;const W=1040,pl=40,pr=14,x=pl+Math.min(st.t,DUR)/DUR*(W-pl-pr);c.setAttribute('x1',x);c.setAttribute('x2',x);const n=document.getElementById('wc-now');if(n)n.textContent=Math.round(wcP(Math.floor(st.t))*100)+'%'}
 function overview(){const win=M.result.find(r=>r.win==1);
  // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
  const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
  const f0=[0,1].map(t=>fights.filter(f=>f.winner===t).length);
- return coachTeaser()+summaryCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
+ return coachTeaser()+summaryCard()+winCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
  <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${pk}</b><span>player kills</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div>${other?`<div class="tile"><b>${M.deaths.length}</b><span>deaths in total, ${other} of them to creeps, bosses or themselves</span></div>`:''}</div></section>
  <section class="card"><h2>Kill feed up to the clock</h2><div class="feed" id="feed"></div></section>`}
 function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s],f=p.final,dp=D.players[s]||{};const lead=teamNet(p.team,1200)-teamNet(1-p.team,1200);
