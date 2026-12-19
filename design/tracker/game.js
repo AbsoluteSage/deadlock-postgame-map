@@ -84,7 +84,7 @@ async function load(){
   M.result=[{team:0,score:kt[0],win:info.winning_team===0?1:0},{team:1,score:kt[1],win:info.winning_team===1?1:0}];
   M.players.sort(function(a,b){return a.team-b.team||a.slot-b.slot});
   M.you=null;if(QP.you){M.players.forEach(function(m){if(String(m.account)===String(QP.you))M.you=m.slot})}
-  var want=['items','deaths','heroDamage','board','casts'],fam={},got=await PSQ.getFamilies(MF,id,want);
+  var want=['items','deaths','heroDamage','board','casts','heroHits','heroStatus','abilityNotice'],fam={},got=await PSQ.getFamilies(MF,id,want);
   want.forEach(function(n,i){if(got[n])fam[n]=got[n]});
   var SLOTS=PSQ.slotMap(MF,M.players);
   if(fam.deaths&&fam.deaths.length){
@@ -497,7 +497,7 @@ function careerPane(){const A=bySlot[st.sel];st.cm=st.cm||'all';st.cw=st.cw||'al
 // ---------- abilities: casts from the helper's casts family ----------
 // One row per ability use the game announces (ImportantAbilityUsed). The ability id is the same id space as items,
 // so names and icons come from /assets/items; slots are the replay's, matched to players through SLOTS by account.
-function abilitiesPane(){
+function abilitiesCasts(){
  const rows=fam.casts||[];
  if(!HAS('abilities')||!rows.length)return `<section class="card"><h2>Abilities</h2><p style="font-size:16px;line-height:1.5;margin:0 0 8px">No ability casts for this match.</p><p class="muted" style="margin:0">${MF&&MF.doc?`Cast counts come from the helper's casts family. This match's data came from the ${MF.source} and has no casts, most likely because it was read before casts were added. Reading the replay again with the current helper adds them.`:'Nothing answered on 127.0.0.1:47615, so this page has no replay data for this match. Start the helper and reopen the match.'}</p></section>`;
  const by={},all={};let total=0;
@@ -524,6 +524,40 @@ function abilitiesPane(){
  <section class="card"><h2>Most used abilities <small>whole match</small></h2><table><thead><tr><th class="l">Ability</th><th class="l">Used by</th><th>Casts</th><th>A minute</th></tr></thead><tbody>${top.slice(0,12).map(([id,o])=>{const s=+Object.keys(o.who).sort((a,b)=>o.who[b]-o.who[a])[0],p=bySlot[s];
   return `<tr class="click" data-s="${s}"><td class="l"><span class="ca-tn">${abIcon(+id)}${esc(CAT[id]?CAT[id].n:'Ability '+id)}</span></td><td class="l">${p?who(p):''}</td><td class="num">${o.n}</td><td class="num muted">${(o.n/mins).toFixed(1)}</td></tr>`}).join('')}</tbody></table>
   <p class="muted" style="margin:10px 0 0;font-size:13px">Counted from the casts the game announces. Movement (dash, jump, slide, parry, ziplines) is not part of it, and an ability that is held or channelled counts once per use.</p></section>`}
+
+// ---------- did it land? hits, statuses and parries from the helper's heroHits / heroStatus / abilityNotice families ----------
+// The replay logs hits, never misses. A cast "landed" when, within 10 s, an enemy hero took damage from that ability or got a
+// status (with a duration) from it. Lock-ons have a duration of 0 and do not count, so a whiffed lock-on shows as not landed.
+// Not landed can still mean it hit a trooper or nothing, so the page says "no enemy hero hit", not "missed".
+const PARRY_ID=664285540,WIN=10;
+function hitsPane(){
+ const miss=['heroHits','heroStatus','abilityNotice'].filter(f=>!fam[f]);
+ if(!fam.casts||miss.length===3)return `<section class="card"><h2>Did it land?</h2><p class="muted" style="margin:0">This match was read before the helper saved hits and statuses (heroHits, heroStatus, abilityNotice). Update the helper and read the replay again to see which casts hit an enemy hero, and who parried whom.</p></section>`;
+ const enemy=(a,b)=>SLOTS[a]&&SLOTS[b]&&SLOTS[a].team!==SLOTS[b].team;
+ const idx={};const add=(slot,ab,t)=>{const k=slot+'|'+ab;(idx[k]=idx[k]||[]).push(t)};
+ (fam.heroHits||[]).forEach(r=>{if(enemy(r.atk,r.vic))add(r.atk,r.ability,r.t)});
+ (fam.heroStatus||[]).forEach(r=>{if(r.change===1&&r.dur_ms!==0&&enemy(r.caster,r.slot))add(r.caster,r.ability,r.t)});
+ Object.values(idx).forEach(a=>a.sort((x,y)=>x-y));
+ const landed=(slot,ab,t)=>{const a=idx[slot+'|'+ab];return !!a&&a.some(x=>x>=t&&x<=t+WIN)};
+ const isAb=id=>!CAT[id]||CAT[id].t==='ability',rows={};
+ for(const r of fam.casts||[]){const p=SLOTS[r.slot];if(!p||!isAb(r.ability))continue;const k=p.slot+'|'+r.ability,o=rows[k]=rows[k]||{p,ab:r.ability,n:0,hit:0};o.n++;if(landed(r.slot,r.ability,r.t))o.hit++}
+ const list=Object.values(rows).filter(o=>o.n>=3);
+ const abIcon=id=>CAT[id]&&CAT[id].f?`<img class="ca-i" src="${esc(CAT[id].f)}" alt="">`:`<span class="ca-i ca-none"></span>`;
+ const hitsCard=!(fam.heroHits||fam.heroStatus)?`<section class="card"><h2>Did it land?</h2><p class="muted" style="margin:0">Missing from this match: ${miss.join(', ')}.</p></section>`:
+ `<section class="card"><h2>Did it land? <small>casts with an enemy hero hit within ${WIN} s</small></h2>
+  <table><thead><tr><th class="l">Hero</th><th class="l">Ability</th><th>Casts</th><th>Landed</th><th>No enemy hero hit</th></tr></thead><tbody>${list.sort((a,b)=>a.p.team-b.p.team||a.p.slot-b.p.slot||b.n-a.n).map(o=>`<tr class="click" data-s="${o.p.slot}"><td class="l">${who(o.p)}</td><td class="l"><span class="ca-tn">${abIcon(o.ab)}${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}${CAT[o.ab]&&CAT[o.ab].at==='ultimate'?'<em>ult</em>':''}</span></td><td class="num">${o.n}</td><td class="num">${o.hit} <small class="muted">${pct(o.hit,o.n)}%</small></td><td class="num muted">${o.n-o.hit}</td></tr>`).join('')}</tbody></table>
+  <p class="muted" style="margin:10px 0 0;font-size:13px">The replay records hits, not misses. "No enemy hero hit" can also mean the cast hit a trooper, a wall or nobody, a self-buff, or something that lands later than ${WIN} s. Abilities cast fewer than 3 times are left out.</p></section>`;
+ let noteCard='';
+ if(fam.abilityNotice){
+  const n=fam.abilityNotice,par=n.filter(r=>r.ability===PARRY_ID&&enemy(r.atk,r.vic)).sort((a,b)=>a.t-b.t),oth={};
+  n.filter(r=>r.ability!==PARRY_ID&&!r.refresh).forEach(r=>{const k=r.atk+'|'+r.ability;(oth[k]=oth[k]||{atk:r.atk,ab:r.ability,n:0}).n++});
+  const sl=Object.values(oth).sort((a,b)=>b.n-a.n).slice(0,12);
+  noteCard=`<div class="row2"><section class="card"><h2>Parries <small>${par.length} on enemy heroes</small></h2>${par.length?`<table><thead><tr><th class="l">Time</th><th class="l">Parried by</th><th class="l">Stunned</th></tr></thead><tbody>${par.map(r=>`<tr><td class="l num">${fmtT(r.t)}</td><td class="l">${SLOTS[r.atk]?who(SLOTS[r.atk]):''}</td><td class="l">${SLOTS[r.vic]?who(SLOTS[r.vic]):''}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">No successful parry on an enemy hero in this match.</p>'}
+   <p class="muted" style="margin:10px 0 0;font-size:13px">A successful parry stuns the attacker for 2.75 s. The replay does not say which attack was parried.</p></section>
+  <section class="card"><h2>Statuses landed <small>the game's own notices</small></h2>${sl.length?`<table><thead><tr><th class="l">Ability</th><th class="l">Cast by</th><th>Times</th></tr></thead><tbody>${sl.map(o=>`<tr><td class="l"><span class="ca-tn">${abIcon(o.ab)}${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}</span></td><td class="l">${SLOTS[o.atk]?who(SLOTS[o.atk]):''}</td><td class="num">${o.n}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">None recorded.</p>'}
+   <p class="muted" style="margin:10px 0 0;font-size:13px">Only abilities that put a stun, root or similar status on a hero send this notice, so many abilities never appear here.</p></section></div>`}
+ return hitsCard+noteCard}
+function abilitiesPane(){return abilitiesCasts()+hitsPane()}
 function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
  el.querySelectorAll('button[data-bv]').forEach(b=>b.onclick=()=>{st.bv=b.dataset.bv;pane()});

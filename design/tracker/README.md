@@ -17,3 +17,5 @@ Drop this folder into `deadlock-postgame-map` as `design/tracker/`. Served at
 - Damage: the matrix lists each hit twice (generic Bullet/Melee/Ability and the specific source); the page uses the
   specific ones for totals and the generic ones for the weapons/melee/abilities split.
 - Not tested inside the game panel, only in a desktop browser.
+
+- Abilities tab also reads `heroHits`, `heroStatus` and `abilityNotice` (helper families 18, 19, 20): a "Did it land?" table (casts followed within 10 s by an enemy-hero hit or status; lock-ons with a 0 duration do not count), parries, and statuses landed. A match read before those families existed shows a note instead. The replay logs hits, not misses, so "no enemy hero hit" is the honest label.
