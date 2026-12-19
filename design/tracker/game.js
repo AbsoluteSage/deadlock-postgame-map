@@ -186,9 +186,14 @@ $('tabs').innerHTML=TABS.map(([k,l])=>`<button role="tab" data-k="${k}" aria-sel
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;st.tab=b.dataset.k;for(const x of $('tabs').children)x.setAttribute('aria-selected',x===b);pane()};
 function seg(id,key){$(id).onclick=e=>{const b=e.target.closest('button');if(!b)return;for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);st[key]=key==='spd'?+b.dataset.v:b.dataset.v;draw()}}seg('spd','spd');seg('trail','trail');
 function select(s){st.sel=s;selcard();if(['overview','career','vs','board','players','kills','souls','damage','abilities','coach','verdicts'].includes(st.tab))pane();draw()}
-function selcard(){const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').style.setProperty('--c',C[p.team]);$('selcard').innerHTML=`<img src="${icon(p)}" alt=""><div><b>${pname(p)}</b><small>${hname(p)} · ${TN[p.team]}${D.players[p.slot]&&D.players[p.slot].mvp?' · MVP rank '+D.players[p.slot].mvp:''}</small></div>`}
+function followBox(){const p=bySlot[st.sel],b=$('fbox');if(!p){b.innerHTML='';return}let notes='';
+ if(st.follow){const L=coachList(p).filter(x=>x.jump!=null).slice(0,4),[k,d,a]=kdaAt(st.sel,Math.floor(st.t));
+  notes=`<div class="fb-kda"><b id="fb-k">${k} / ${d} / ${a}</b> <span class="muted">kills, deaths, assists so far</span></div>`+(L.length?`<ul class="fb-notes">${L.map(x=>`<li><button data-ot="${x.jump}" class="${x.tone}"><span>${fmtT(x.jump)}</span>${x.head} <small class="inf">${x.src==='seen'?'seen':'inferred'}</small></button></li>`).join('')}</ul>`:'<p class="muted">No coach notes with a time on them.</p>')}
+ b.innerHTML=`<button class="fbtn fb-btn" id="follow" aria-pressed="${!!st.follow}">${st.follow?'Following '+esc(pname(p)):'Follow this player'}</button><small class="muted">${st.follow?'Only their trail, kills and deaths show. Others fade.':'Fades the others and shows only their trail, kills and deaths.'}</small>`+notes;
+ $('follow').onclick=()=>{st.follow=!st.follow;followBox();draw()};b.querySelectorAll('[data-ot]').forEach(x=>x.onclick=()=>{st.t=Math.max(0,+x.dataset.ot-5);draw()})}
+function selcard(){followBox();const p=bySlot[st.sel],sm=stats(st.sel)||{};$('selcard').style.setProperty('--c',C[p.team]);$('selcard').innerHTML=`<img src="${icon(p)}" alt=""><div><b>${pname(p)}</b><small>${hname(p)} · ${TN[p.team]}${D.players[p.slot]&&D.players[p.slot].mvp?' · MVP rank '+D.players[p.slot].mvp:''}</small></div>`}
 const chipsHtml=()=>[0,1].map(t=>`<div class="chips" style="margin-bottom:6px">${P.filter(p=>p.team===t).map(p=>`<button class="chip" data-s="${p.slot}" style="--c:${C[t]}" aria-pressed="${p.slot===st.sel}"><img src="${icon(p)}" alt="">${pname(p)}</button>`).join('')}</div>`).join('');
-const bindChips=()=>document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>select(+b.dataset.s));
+const bindChips=()=>document.querySelectorAll('.chip[data-s]').forEach(b=>b.onclick=()=>select(+b.dataset.s));
 // ---------- panes ----------
 function missingCard(title,need){
  const have=Object.keys(HAVE);
@@ -220,7 +225,7 @@ function killsPane(){
  const mine=selP?{k:feed.filter(e=>isSel(e.killer)).length,d:feed.filter(e=>isSel(e.victim)).length,a:feed.filter(e=>e.assists.some(isSel)).length}:null;
  let last=-99;
  const body=rows.map(e=>{const gap=e.t-last>8;last=e.t;const k=SLOTS[e.killer];
-  return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" style="--k:${k?C[k.team]:'var(--mute)'}">
+  return `${gap?'<tr class="kf-gap" aria-hidden="true"><td colspan="4"></td></tr>':''}<tr class="click kf-row" data-kt="${e.t}" data-v="${e.victim}" style="--k:${k?C[k.team]:'var(--mute)'}">
    <td class="num kf-t">${fmtT(e.t)}</td><td class="l">${kfWho(e.killer,'kf-killer',e.self)}</td>
    <td class="l">${kfWho(e.victim,'kf-victim')}${e.headshot?'<span class="kf-hs">headshot</span>':''}</td>
    <td class="l kf-as">${e.assists.map(kfMate).join('')||'<span class="muted">—</span>'}</td></tr>`}).join('');
@@ -597,15 +602,19 @@ function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardP
  el.querySelectorAll('button[data-vs]').forEach(b=>b.onclick=()=>{st.vs=+b.dataset.vs;pane()});
  el.querySelectorAll('button[data-gotab]').forEach(b=>b.onclick=()=>{st.tab=b.dataset.gotab;for(const x of $('tabs').children)x.setAttribute('aria-selected',x.dataset.k===st.tab);pane()});
  el.querySelectorAll('button[data-hit]').forEach(b=>b.onclick=()=>{st.layers.add('hits');layerUI();st.t=Math.max(0,+b.dataset.hit+3);draw()});
- el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.ot-5);draw()});
- el.querySelectorAll('tr.click[data-kt]').forEach(r=>r.onclick=()=>{st.t=Math.max(0,+r.dataset.kt-3);draw()});
+ el.querySelectorAll('[data-ot]').forEach(r=>r.onclick=()=>{const z=r.closest('.ob-dot,.obj-row,svg')?null:{slot:st.sel};jumpTo(+r.dataset.ot-5,r.dataset.f!=null?{f:+r.dataset.f}:z||{})});
+ el.querySelectorAll('[data-kt]').forEach(r=>r.onclick=()=>jumpTo(+r.dataset.kt-3,r.dataset.v?{slot:+r.dataset.v}:{}));
  el.querySelectorAll('button[data-kf]').forEach(b=>b.onclick=()=>{st.kf=b.dataset.kf;pane()});
- el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>{const f=fights[+r.dataset.f];st.t=Math.max(0,f.start-3);st.fight=+r.dataset.f;draw()});
+ el.querySelectorAll('tr.click[data-f]').forEach(r=>r.onclick=()=>jumpTo(fights[+r.dataset.f].start-3,{f:+r.dataset.f}));
  el.querySelectorAll('tr.click[data-s]').forEach(r=>r.onclick=()=>select(+r.dataset.s));
  el.querySelectorAll('[data-ca]').forEach(r=>r.onclick=()=>select(+r.dataset.ca));live()}
-function live(){if(st.tab!=='overview')return;const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e)e.innerHTML=`<td>${who(p)}</td><td class="num">${k} / ${d}</td><td class="num">${fmtN(netAt(p.slot,t))}</td>`;}
+$('pane').addEventListener('click',e=>{const r=e.target.closest('#feed [data-kt]');if(r)jumpTo(+r.dataset.kt-3,{slot:+r.dataset.v})});
+function fbLive(){const e=document.getElementById('fb-k');if(e&&st.follow){const [k,d,a]=kdaAt(st.sel,Math.floor(st.t));e.textContent=k+' / '+d+' / '+a}}
+// Items held at second t: bought by then and not yet sold. Shop items only: the replay logs ability upgrade points in the same list, and those have another upgrade id.
+function itemsNow(s,t){const a=((D.players[s]||{}).items||[]).filter(i=>i[0]<=t&&(!i[3]||i[3]>t)&&i[2]===1&&CAT[i[1]]&&CAT[i[1]].f).sort((x,y)=>x[0]-y[0]);return a.length?a.map(i=>`<span class="ovi" style="--ic:${itemCol(i[1])}" title="${esc(catName(i[1]))}">${catImg(i[1])}</span>`).join(''):'<span class="muted">none yet</span>'}
+function live(){fbLive();if(st.tab!=='overview')return;wcLive();const t=Math.floor(st.t);for(const p of P){const [k,d,a]=kdaAt(p.slot,t),e=document.getElementById('ov'+p.slot);if(e){const hh=`<td>${who(p)}</td><td class="num">${k} / ${d}${dead(p.slot,t)?' <small class="muted">dead</small>':''}</td><td class="num">${fmtN(netAt(p.slot,t))}</td><td class="l ov-items">${itemsNow(p.slot,t)}</td>`;if(e._h!==hh){e._h=hh;e.innerHTML=hh}}}
  for(const tm of[0,1]){const e=document.getElementById('ovh'+tm);if(e){const k=M.deaths.filter(x=>x.t<=t&&bySlot[x.killer]&&bySlot[x.killer].team===tm).length;e.innerHTML=`${k} kills · ${fmtN(teamNet(tm,t))} souls`}}
- const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
+ const done=M.deaths.filter(e=>e.t<=t),f=document.getElementById('feed');if(f)f.innerHTML=done.slice(-10).reverse().map(e=>`<div class="click" data-kt="${e.t}" data-v="${e.victim}"><b class="num">${fmtT(e.t)}</b> ${nm(e.killer)} killed ${nm(e.victim)}${e.headshot?' · headshot':''}</div>`).join('')||'<div>No kills yet</div>'}
 // ---------- player insights from the replay: shown on the Overview summary and in the Verdicts ----------
 // Each insight says where it came from: "seen" (the replay or the game's stats show it), or "inferred" (my reading of the data).
 // Some things cannot be known at all; Verdicts lists them under "Not possible".
@@ -855,11 +864,34 @@ function summaryCard(){const S=summaryOf(st.sel),p=S.p,tm=S.tm,win=M.result.find
  <h3 class="sum-h">Turning points <small>click one to jump the map</small></h3><ul class="sum-l">${sw}</ul>
  ${hi.length?`<h3 class="sum-h">Highlights</h3><ul class="sum-l">${hi.join('')}</ul>`:''}
  <p class="muted sum-n">Built from match totals and positions. It describes what was around, not why it happened.</p></section>`}
+// ---------- win chance estimate from the soul lead ----------
+// Not a prediction model. It only turns "how far ahead in souls" into a number with one fixed curve, so it is tagged inferred.
+const wcP=t=>{const a=teamNet(0,t),b=teamNet(1,t),tot=Math.max(1,a+b);return 1/(1+Math.exp(-18*(a-b)/tot))};
+function wcSwing(){let best=null;fights.forEach((f,i)=>{const b0=Math.floor(f.start/180)*180,b1=Math.min(DUR,b0+180),sw=wcP(b1)-wcP(b0);if(!best||Math.abs(sw)>Math.abs(best.sw)||(Math.abs(sw)===Math.abs(best.sw)&&f.kills[0]+f.kills[1]>fights[best.i].kills[0]+fights[best.i].kills[1]))best={i,sw,b0,b1}});
+ if(best){const same=fights.map((f,i)=>({f,i})).filter(o=>Math.floor(o.f.start/180)*180===best.b0).sort((a,b)=>(b.f.kills[0]+b.f.kills[1])-(a.f.kills[0]+a.f.kills[1]))[0];best.i=same.i}return best}
+function winCard(){const W=1040,H=190,pl=40,pr=14,tp=12,bt=24,xs=t=>pl+t/DUR*(W-pl-pr),ys=p=>tp+(1-p)*(H-tp-bt),ts=[];for(let t=0;t<=DUR;t+=10)ts.push(t);if(ts[ts.length-1]!==DUR)ts.push(DUR);
+ const pts=ts.map(t=>[xs(t),ys(wcP(t))]),line=pts.map((q,i)=>(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)).join(''),mid=ys(.5);
+ const up=`${line}L${xs(DUR)} ${mid}L${xs(0)} ${mid}Z`;
+ const grid=[0,.25,.5,.75,1].map(v=>`<line x1="${pl}" x2="${W-pr}" y1="${ys(v)}" y2="${ys(v)}" stroke="#ffffff${v===.5?'44':'14'}"/><text x="4" y="${ys(v)+4}" fill="#c4bdd8" font-size="11">${Math.round(v*100)}%</text>`).join('')+Array.from({length:Math.floor(DUR/300)+1},(_,i)=>`<text x="${xs(i*300)+2}" y="${H-6}" fill="#c4bdd8" font-size="11">${i*5}:00</text>`).join('');
+ const sw=wcSwing(),f=sw&&fights[sw.i],fx=f?xs(f.start):0;
+ const end=wcP(DUR);const now=Math.round(wcP(Math.floor(st.t))*100);
+ return `<section class="card wc"><h2>Win chance, from the soul lead <span class="inf">estimate</span></h2>
+ <p class="muted">${esc(TN[0])} win chance if the only thing that mattered was souls. One fixed curve, no match history behind it. It is not a prediction model. Towers, Mid-Boss and who is alive are not counted.</p>
+ <svg viewBox="0 0 ${W} ${H}" width="100%" class="wc-svg" role="img" aria-label="Win chance estimate over the match">
+  <clipPath id="wcu"><rect x="${pl}" y="${tp}" width="${W-pl-pr}" height="${mid-tp}"/></clipPath><clipPath id="wcd"><rect x="${pl}" y="${mid}" width="${W-pl-pr}" height="${H-bt-mid}"/></clipPath>
+  ${grid}<path d="${up}" fill="${C[0]}55" clip-path="url(#wcu)"/><path d="${up}" fill="${C[1]}55" clip-path="url(#wcd)"/>
+  <path d="${line}" fill="none" stroke="#fffc" stroke-width="2"/>
+  <text x="${pl+6}" y="${tp+12}" fill="${C[0]}" font-size="11">${TN[0]} ahead</text><text x="${pl+6}" y="${H-bt-6}" fill="${C[1]}" font-size="11">${TN[1]} ahead</text>
+  ${f?`<g class="wc-sw" data-ot="${f.start}" data-f="${sw.i}" style="cursor:pointer"><line x1="${fx}" x2="${fx}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-width="1.5" stroke-dasharray="4 3"/><circle cx="${fx}" cy="${ys(wcP(f.start))}" r="6" fill="#fff" stroke="#0e0b1a" stroke-width="2"/><title>Biggest swing (inferred): the fight at ${fmtT(f.start)}. Click to jump the map there.</title></g>`:''}
+  <line id="wc-cur" x1="${xs(st.t)}" x2="${xs(st.t)}" y1="${tp}" y2="${H-bt}" stroke="#fff" stroke-opacity=".5"/>
+ </svg>
+ <p class="wc-foot"><span>At the clock now: <b id="wc-now">${now}%</b> ${esc(TN[0])}</span>${f?`<button class="chip" data-ot="${f.start}" data-f="${sw.i}">Biggest swing: ${fkind[sw.i]} at ${fmtT(f.start)} <span class="inf">inferred</span></button>`:''}<span class="muted">Souls are only sampled every 3 minutes, so the swing is the 3-minute stretch the fight sits in.</span></p></section>`}
+function wcLive(){const c=document.getElementById('wc-cur');if(!c)return;const W=1040,pl=40,pr=14,x=pl+Math.min(st.t,DUR)/DUR*(W-pl-pr);c.setAttribute('x1',x);c.setAttribute('x2',x);const n=document.getElementById('wc-now');if(n)n.textContent=Math.round(wcP(Math.floor(st.t))*100)+'%'}
 function overview(){const win=M.result.find(r=>r.win==1);
  // Player kills: deaths a hero on the other side is credited with. Deaths to creeps, bosses, neutrals or oneself are not kills.
- const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
+ const pk=M.deaths.filter(e=>bySlot[e.killer]&&bySlot[e.victim]&&e.killer!==e.victim&&bySlot[e.killer].team!==bySlot[e.victim].team).length,other=M.deaths.length-pk;const tbl=t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}${win&&win.team===t?' · WINNER':''}</span><small id="ovh${t}"></small></div><table><thead><tr><th>Player</th><th>Kills / deaths</th><th>Souls</th><th class="l">Items at this moment</th></tr></thead><tbody>${P.filter(p=>p.team===t).map(p=>`<tr class="click" data-s="${p.slot}" id="ov${p.slot}"></tr>`).join('')}</tbody></table>`;
  const f0=[0,1].map(t=>fights.filter(f=>f.winner===t).length);
- return coachTeaser()+summaryCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
+ return coachTeaser()+summaryCard()+winCard()+`<div class="row2"><section class="card">${tbl(0)}</section><section class="card">${tbl(1)}</section></div>
  <section class="card"><h2>The match in numbers</h2><div class="tiles"><div class="tile"><b>${fmtT(DUR)}</b><span>match length</span></div><div class="tile"><b>${pk}</b><span>player kills</span></div><div class="tile"><b>${fmtN(P.reduce((a,p)=>a+(D.players[p.slot].accolades||[]).length,0))}</b><span>accolades earned</span></div><div class="tile"><b>${win?TN[win.team]:'?'}</b><span>won, ${M.result.map(r=>r.score).join(' to ')}</span></div><div class="tile"><b>${fmtK(D.heroDamage)}</b><span>damage between heroes</span></div>${other?`<div class="tile"><b>${M.deaths.length}</b><span>deaths in total, ${other} of them to creeps, bosses or themselves</span></div>`:''}</div></section>
  <section class="card"><h2>Kill feed up to the clock</h2><div class="feed" id="feed"></div></section>`}
 function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s],f=p.final,dp=D.players[s]||{};const lead=teamNet(p.team,1200)-teamNet(1-p.team,1200);
@@ -874,8 +906,8 @@ function players(){const p=bySlot[st.sel],s=st.sel,sm=stats(s)||{},mt=metrics[s]
  ${tile(sm.headshot_kills!=null?sm.headshot_kills:'-','kills by headshot')}${tile(fmtT(mt.deadS),'time spent dead ('+mt.deadPct+'% of the match)',mt.deadPct>20?'bad':'')}${tile((lead>=0?'+':'-')+fmtK(Math.abs(lead)),'team souls '+(lead>=0?'ahead':'behind')+' at 20:00',lead>=0?'good':'bad')}</div></section>
  <section class="card"><h2>Souls and damage by source <small>${pname(p)}</small></h2><div class="row2"><div><h3 class="sx-h">Where the souls came from <small>${fmtN(soulsOf(s).total)}</small></h3>${stackBar(SGROUPS,soulsOf(s),soulsOf(s).total||1)}<div class="sx-list">${SGROUPS.map(([k,l,c])=>soulsOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(soulsOf(s)[k])}</b><em>${pct(soulsOf(s)[k],soulsOf(s).total)}%</em></span>`:'').join('')}</div></div>
  <div><h3 class="sx-h">Damage to enemy heroes <small>${fmtN(dmgOf(s).heroes)}</small></h3>${stackBar(DGROUPS,dmgOf(s),dmgOf(s).heroes||1)}<div class="sx-list">${DGROUPS.map(([k,l,c])=>dmgOf(s)[k]>0?`<span><i style="background:${c}"></i>${l}<b>${fmtN(dmgOf(s)[k])}</b><em>${pct(dmgOf(s)[k],dmgOf(s).heroes)}%</em></span>`:'').join('')}<span class="muted">Also: ${fmtK(dmgOf(s).troopers)} to troopers, ${fmtK(dmgOf(s).camps)} to camps, ${fmtK(dmgOf(s).boss)} to bosses and towers</span></div></div></div></section>
- <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Around them</th><th>Just before</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr class="click" data-kt="${e.t}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}${bySlot[e.killer]?`<small class="muted"> ${hname(bySlot[e.killer])}</small>`:''}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="l muted">${deathRead(s,e.t)}</td><td class="l muted">${leadUp(s,e.t)}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=6>No deaths</td></tr>'}</tbody></table></section>
- <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
+ <div class="row2"><section class="card"><h2>Deaths <small>${deaths.length}</small></h2><table><thead><tr><th>Time</th><th>Killed by</th><th>Where</th><th>Around them</th><th>Just before</th><th>Dead for</th></tr></thead><tbody>${deaths.map(e=>{const dd=(dp.deaths||[]).find(x=>Math.abs(x[0]-e.t)<=2);return `<tr class="click" data-kt="${e.t}" data-v="${e.victim}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.killer)}${bySlot[e.killer]?`<small class="muted"> ${hname(bySlot[e.killer])}</small>`:''}</td><td class="l muted">${region(px(s,e.t),py(s,e.t))}</td><td class="l muted">${deathRead(s,e.t)}</td><td class="l muted">${leadUp(s,e.t)}</td><td class="num">${dd?dd[2]+' s':'-'}</td></tr>`}).join('')||'<tr><td colspan=6>No deaths</td></tr>'}</tbody></table></section>
+ <section class="card"><h2>Kills <small>${kills.length}</small></h2><table><thead><tr><th>Time</th><th>Killed</th><th>Where</th><th></th></tr></thead><tbody>${kills.map(e=>`<tr class="click" data-kt="${e.t}" data-v="${e.victim}"><td class="num">${fmtT(e.t)}</td><td class="l">${nm(e.victim)}</td><td class="l muted">${region(px(e.victim,e.t),py(e.victim,e.t))}</td><td>${e.headshot?'headshot':''}</td></tr>`).join('')||'<tr><td colspan=4>No kills</td></tr>'}</tbody></table></section></div>
  <section class="card"><h2>Build, in the order bought <small>faded = sold</small></h2><div class="items">${items.map(i=>`<div class="it ${i[3]?'sold':''}" style="--ic:${itemCol(i[1])}" title="${catName(i[1])}">${catImg(i[1])}${fmtT(i[0])}</div>`).join('')||'<span class="muted">No item data</span>'}</div></section>`}
 const SRC={1:'Hero kills',2:'Lane creeps',3:'Neutral camps',4:'Bosses',5:'Treasure',6:'Assists',7:'Denies'};const srcName=k=>SRC[k]||('Other source '+k);
 const SRCC=['#f5b042','#69e0a2','#6aa5ff','#c58aff','#ffd166','#7fd4ff','#ff9ec4','#9ad1a5','#b0a4d9','#e0a060'];
@@ -948,7 +980,7 @@ function verdicts(){const L=p=>{const m=metrics[p.slot],sm=stats(p.slot)||{},out
 // ---------- map layers ----------
 // Replay families are written in a frame shifted from the map's; world = row - shift (the manifest carries the shift).
 const SH=(MF&&MF.doc&&MF.doc.shift)||[-1075.394,1075.188],plotX=x=>(x-SH[0]+R)/(2*R),plotY=y=>(R-(y-SH[1]))/(2*R);
-const LAYERS=[['towers','Towers',null],['troopers','Troopers','minions'],['camps','Camps','neutrals'],['zips','Ziplines','ziplines'],['fog','Fog of war','fow'],['idol','Idol','idol'],['rifts','Rifts','rifts'],['crates','Crates','crates'],['sinners',"Sinner's Sacrifice",'sinners'],['hits','Hero hits','heroHits']];
+const LAYERS=[['towers','Towers',null],['troopers','Troopers','minions'],['camps','Camps','neutrals'],['zips','Ziplines','ziplines'],['fog','Fog of war','fow'],['idol','Idol','idol'],['rifts','Rifts','rifts'],['crates','Crates','crates'],['sinners',"Sinner's Sacrifice",'sinners'],['hits','Hero hits','heroHits'],['heat','Heatmap',null]];
 st.layers=new Set((Q.get('layers')||'towers').split(',').filter(Boolean));
 const LD={ready:false};
 // Structures: the map asset gives the spots (its own frame sits 5% off ours on both axes); the match metadata says when each fell.
@@ -996,6 +1028,8 @@ function hitCard(){if(!fam.heroHits)return '';const b=hitBursts(8);if(!b.length)
  <table><thead><tr><th class="l">Clock</th><th>Hits</th><th>Amber / Sapphire</th><th class="l">Most common</th><th></th></tr></thead><tbody>${b.map(o=>`<tr><td class="l num">${fmtT(o.t)}</td><td class="num">${o.n}</td><td class="num"><span style="color:${C[0]}">${o.by[0]}</span> / <span style="color:${C[1]}">${o.by[1]}</span></td><td class="l">${o.top?`${who(bySlot[o.top.a])} <span class="muted">hit</span> ${who(bySlot[o.top.v])} <small class="muted">${o.top.n}x</small>`:''}</td><td><button class="chip" data-hit="${o.t}">Show on map</button></td></tr>`).join('')}</tbody></table>
  <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Seen in the replay:</b> who hit whom, and when. Arrows on the map go from attacker to victim, placed where each stood that second (from the match's position data). Heroes in a fight usually stand close together, so short arrows are stretched to stay visible and show direction only. Counts are hits, not damage. The Hero hits layer on the map shows the last ${HIT_WIN} seconds.</p></section>`}
 function drawLayers(t,W,k){const L=st.layers;
+ if(L.has('heat')){const G=48,cell=W/G,grid=new Float32Array(G*G),s=st.sel;let mx=0;for(let q=0;q<=t;q+=2){if(dead(s,q))continue;const gx=Math.floor((px(s,q)+R)/(2*R)*G),gy=Math.floor((R-py(s,q))/(2*R)*G);if(gx<0||gy<0||gx>=G||gy>=G)continue;const v=++grid[gy*G+gx];if(v>mx)mx=v}
+  if(mx){cx.save();cx.filter=`blur(${Math.round(cell*.9)}px)`;const col=C[bySlot[s].team];for(let i=0;i<G*G;i++){if(!grid[i])continue;cx.globalAlpha=Math.min(.85,.12+.8*Math.sqrt(grid[i]/mx));cx.fillStyle=col;cx.fillRect((i%G)*cell,Math.floor(i/G)*cell,cell,cell)}cx.restore();cx.globalAlpha=1}}
  if(L.has('zips')&&LD.zip){cx.globalAlpha=.5;for(const a of LD.zip){const r=zipAt(a,t);if(!r)continue;cx.fillStyle=C[r.team]||'#aaa';cx.fillRect(plotX(r.x)*W-1.5*k,plotY(r.y)*W-1.5*k,3*k,3*k)}}
  if(L.has('camps')&&LD.camps){const c=LD.camps[Math.floor(t/60)]||[];cx.globalAlpha=.85;cx.fillStyle='#d9c99a';cx.strokeStyle='#0009';cx.lineWidth=1.5*k;
   for(let i=0;i<c.length;i+=2){const X=c[i]*W,Y=c[i+1]*W,r=5*k;cx.beginPath();cx.moveTo(X,Y-r);cx.lineTo(X+r,Y);cx.lineTo(X,Y+r);cx.lineTo(X-r,Y);cx.closePath();cx.fill();cx.stroke()}}
@@ -1048,10 +1082,10 @@ const seenBy=(p,t)=>!LD.seen||LD.seen.has(p.hero*100000+t);
 // ---------- map + timeline ----------
 function fitCanvas(){const dpr=window.devicePixelRatio||1,w=Math.round(mb.clientWidth*dpr);if(w>0&&cv.width!==w){cv.width=w;cv.height=w}}
 function draw(){fitCanvas();const t=Math.min(DUR,Math.floor(st.t)),W=cv.width,k=W/900;const ir=st.layers.has('idol')?idolAt(t):null,ic=ir&&ir.state===1?byHero(ir.hero):null,idolSlot=ic?ic.slot:-1;cx.clearRect(0,0,W,W);drawLayers(t,W,k);
- for(const p of P){const s=p.slot,tk=toks[s],[sx0,sy0]=lerpPos(s,st.t);tk.style.left=mapX(sx0)+'%';tk.style.top=mapY(sy0)+'%';tk.classList.toggle('hid',st.layers.has('fog')&&!!LD.seen&&!seenBy(p,t));tk.classList.toggle('dead',dead(s,t));tk.classList.toggle('sel',s===st.sel);tk.classList.toggle('idol',idolSlot===s);
-  if(st.trail==='off')continue;if((st.trail==='full'||!st.cfg.trailAll)&&s!==st.sel)continue;const from=st.trail==='full'?0:Math.max(0,t-st.cfg.trailLen),step=st.trail==='full'?4:1;let prev=null;
+ for(const p of P){const s=p.slot,tk=toks[s],[sx0,sy0]=lerpPos(s,st.t);tk.style.left=mapX(sx0)+'%';tk.style.top=mapY(sy0)+'%';tk.classList.toggle('hid',st.layers.has('fog')&&!!LD.seen&&!seenBy(p,t));tk.classList.toggle('dead',dead(s,t));tk.classList.toggle('sel',s===st.sel);tk.classList.toggle('dim',!!st.follow&&s!==st.sel);tk.classList.toggle('idol',idolSlot===s);
+  if(st.trail==='off')continue;if((st.trail==='full'||!st.cfg.trailAll||st.follow)&&s!==st.sel)continue;const from=st.trail==='full'?0:Math.max(0,t-st.cfg.trailLen),step=st.trail==='full'?4:1;let prev=null;
   for(let q=from;q<=t;q+=step){const X=(px(s,q)+R)/(2*R)*W,Y=(R-py(s,q))/(2*R)*W;if(prev&&!dead(s,q)&&Math.hypot(X-prev[0],Y-prev[1])<1500/(2*R)*W*Math.max(1,step)){const age=st.trail==='full'?1:(q-from)/(t-from+1);cx.strokeStyle=pcol(p);cx.globalAlpha=(s===st.sel?.95:.55)*(st.trail==='full'?.9:age);cx.lineWidth=(s===st.sel?5:3)*k*st.cfg.trailW;cx.lineCap='round';cx.beginPath();cx.moveTo(prev[0],prev[1]);cx.lineTo(X,Y);cx.stroke()}prev=[X,Y]}}
- cx.globalAlpha=1;const RL=st.cfg.ringLen;if(st.cfg.ring)for(const e of M.deaths){if(e.t>t||(RL&&t-e.t>RL))continue;const v=bySlot[e.victim];if(!v)continue;const age=t-e.t,fade=RL?1-age/RL:1;cx.strokeStyle=pcol(v);cx.lineWidth=4*k;cx.globalAlpha=Math.max(.25,fade);cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,(24+Math.min(age,40))*k*st.cfg.ringSize,0,7);cx.stroke()}cx.globalAlpha=1;
+ cx.globalAlpha=1;const RL=st.cfg.ringLen;if(st.cfg.ring)for(const e of M.deaths){if(e.t>t||(RL&&t-e.t>RL))continue;const v=bySlot[e.victim];if(!v)continue;if(st.follow&&e.victim!==st.sel&&e.killer!==st.sel)continue;const age=t-e.t,fade=RL?1-age/RL:1;cx.strokeStyle=pcol(v);cx.lineWidth=4*k;cx.globalAlpha=Math.max(.25,fade);cx.beginPath();cx.arc((px(e.victim,e.t)+R)/(2*R)*W,(R-py(e.victim,e.t))/(2*R)*W,(24+Math.min(age,40))*k*st.cfg.ringSize,0,7);cx.stroke()}cx.globalAlpha=1;
  $('clock').innerHTML=fmtT(t)+' <small>/ '+fmtT(DUR)+'</small>';live();drawSc()}
 const sc=$('sc'),scc=$('scc'),sx=scc.getContext('2d'),lead=[];for(let t=0;t<=DUR;t+=10)lead.push(teamNet(0,t)-teamNet(1,t));
 function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio||1;if(scc.width!==Math.round(r.width*dpr)){scc.width=Math.round(r.width*dpr);scc.height=Math.round(r.height*dpr)}const W=scc.width,Hh=scc.height,m=Hh/2;sx.clearRect(0,0,W,Hh);
@@ -1061,8 +1095,43 @@ function drawSc(){const r=sc.getBoundingClientRect(),dpr=window.devicePixelRatio
  for(const sg of[1,-1]){sx.beginPath();sx.moveTo(0,m);lead.forEach((v,i)=>sx.lineTo(X(i*10),sg>0?Math.min(m,Y(v)):Math.max(m,Y(v))));sx.lineTo(W,m);sx.closePath();sx.fillStyle=(sg>0?C[0]:C[1])+'55';sx.fill()}
  sx.beginPath();lead.forEach((v,i)=>sx[i?'lineTo':'moveTo'](X(i*10),Y(v)));sx.strokeStyle='#fffc';sx.lineWidth=2*dpr;sx.stroke();
  for(const e of M.deaths){const k=bySlot[e.killer];if(!k)continue;sx.fillStyle=C[k.team];const x=X(e.t),up=k.team===0;sx.beginPath();sx.moveTo(x,up?8*dpr:Hh-8*dpr);sx.lineTo(x-3*dpr,up?15*dpr:Hh-15*dpr);sx.lineTo(x+3*dpr,up?15*dpr:Hh-15*dpr);sx.fill()}
- for(const e of OBJEV0){const x=X(e.t),c=C[e.taker],r=4*dpr;sx.fillStyle=c;sx.strokeStyle='#000c';sx.lineWidth=1.5*dpr;sx.beginPath();if(e.kind==='mid')sx.arc(x,m,r,0,7);else sx.rect(x-r,m-r,2*r,2*r);sx.fill();sx.stroke()}
+ for(const e of [...OBJEV0,...(LD.wev||[])]){const x=X(e.t),c=C[e.taker],r=4*dpr;sx.fillStyle=c;sx.strokeStyle='#000c';sx.lineWidth=1.5*dpr;sx.beginPath();if(e.kind==='mid')sx.arc(x,m,r,0,7);else sx.rect(x-r,m-r,2*r,2*r);sx.fill();sx.stroke()}
  sx.fillStyle='#fff';sx.fillRect(X(st.t)-1*dpr,0,2*dpr,Hh);sx.fillStyle='#c4bdd8';sx.font=`${11*dpr}px sans-serif`;for(let m2=0;m2<=DUR/60;m2+=5)sx.fillText(m2+':00',X(m2*60)+4*dpr,Hh-4*dpr);sx.fillText('Amber ahead in souls',4*dpr,13*dpr);sx.fillText('Sapphire ahead in souls',4*dpr,Hh-18*dpr)}
+// ---------- timeline: fight markers, fight jumps, hover time ----------
+// The fight label is a guess from who died and how many took part, so it always carries the "inferred" tag.
+const TEAMSZ=Math.max(...[0,1].map(t=>P.filter(p=>p.team===t).length));
+function fightKind(f){const dt=[0,0],pt=[0,0];f.ev.forEach(e=>{const v=SLOTS[e.victim];if(v)dt[v.team]++});f.part.forEach(s=>{const p=SLOTS[s];if(p)pt[p.team]++});const tot=dt[0]+dt[1];
+ if(Math.max(dt[0],dt[1])>=Math.max(3,TEAMSZ-1))return 'Wipe';
+ if(Math.min(pt[0],pt[1])>=3&&tot>=3)return 'Teamfight';
+ if(tot<=2&&(dt[0]===0||dt[1]===0))return 'Pick-off';
+ if(dt[0]>0&&dt[1]>0)return 'Trade';
+ return 'Skirmish'}
+const fkind=fights.map(fightKind);
+const fstrip=$('fstrip'),sctip=$('sctip');
+function fightAt(t){let b=-1,bd=1e9;fights.forEach((f,i)=>{const d=t<f.start?f.start-t:t>f.end?t-f.end:0;if(d<bd){bd=d;b=i}});return bd<=Math.max(8,DUR/300)?b:-1}
+function fightTip(i){const f=fights[i];return `${fmtT(f.start)} ${fkind[i]} (inferred): ${TN[0]} ${f.kills[0]} kills, ${TN[1]} ${f.kills[1]} kills${f.winner===null?'':', won by '+TN[f.winner]}. Click to jump there.`}
+function fightStrip(){$('fhead').innerHTML=fights.length?`<b>Fights</b> <span class="inf" title="The fight labels are guesses from who died and how many took part">inferred</span><span class="fh-btns"><button class="chip" id="pf2">Previous fight</button><button class="chip" id="nf2">Next fight</button></span><span class="muted">Taller marker = bigger fight (teamfight or wipe). Click one to jump there. Hover for details.</span>`:'';
+ fstrip.innerHTML=fights.map((f,i)=>{const c=f.winner===null?'#c4bdd8':C[f.winner];
+  return `<button class="fm k-${fkind[i].toLowerCase().replace('-','')}${st.fight===i?' on':''}" data-f="${i}" style="left:${f.start/DUR*100}%;width:${Math.max(0,(f.end-f.start))/DUR*100}%;--c:${c}" title="${esc(fightTip(i))}" aria-label="${esc(fightTip(i))}"></button>`}).join('')}
+function jumpFight(i){if(i<0||i>=fights.length)return;jumpTo(fights[i].start-3,{f:i})}
+function stepFight(d){let i=-1;if(d>0)i=fights.findIndex(f=>f.start-3>st.t+.5);else fights.forEach((f,k)=>{if(f.start-3<st.t-.5)i=k});if(i>=0)jumpFight(i)}
+fstrip.onclick=e=>{const b=e.target.closest('.fm');if(b)jumpFight(+b.dataset.f)};
+$('fhead').onclick=e=>{if(e.target.id==='pf2')stepFight(-1);if(e.target.id==='nf2')stepFight(1)};
+$('pf').onclick=()=>stepFight(-1);$('nf').onclick=()=>stepFight(1);
+if(!fights.length){$('pf').hidden=$('nf').hidden=true}
+sc.addEventListener('pointermove',e=>{const r=sc.getBoundingClientRect(),t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR)),i=fightAt(t);sctip.hidden=false;sctip.textContent=fmtT(t)+(i>=0?' · '+fkind[i]+' (inferred)':'');sctip.style.left=Math.max(30,Math.min(r.width-30,e.clientX-r.left))+'px'});
+sc.addEventListener('pointerleave',()=>{sctip.hidden=true});
+// ---------- click anything with a time: jump the map there and zoom in; share a link to the moment ----------
+const mz=document.createElement('div');mz.id='mz';mz.className='mz';mb.insertBefore(mz,mb.firstChild);[$('map'),$('cv'),...Object.values(toks)].forEach(e=>mz.appendChild(e));
+function setZoom(pt){st.zoom=pt||null;if(pt){mz.style.transformOrigin=mapX(pt[0])+'% '+mapY(pt[1])+'%';mz.style.transform='scale(2.2)'}else{mz.style.transform='';mz.style.transformOrigin=''}$('zreset').hidden=!pt}
+// opt.f = a fight number (zoom on where it happened), opt.slot = zoom on that player at that moment, nothing = just jump
+function jumpTo(t,opt){opt=opt||{};st.t=Math.max(0,Math.min(DUR,t));if(opt.f!=null){st.fight=opt.f;fightStrip()}
+ let pt=null;if(opt.f!=null&&isFinite(fights[opt.f].cx))pt=[fights[opt.f].cx,fights[opt.f].cy];else if(opt.slot!=null&&bySlot[opt.slot])pt=[px(opt.slot,st.t+3),py(opt.slot,st.t+3)];
+ setZoom(pt);draw()}
+$('zreset').onclick=()=>{setZoom(null)};
+function momentUrl(){const u=new URL(location.href);u.searchParams.set('m',M.mid);u.searchParams.set('t',(st.t/60).toFixed(2));u.searchParams.set('me',st.sel);u.searchParams.set('tab',st.tab);return u.toString()}
+$('share').onclick=()=>{const u=momentUrl(),box=$('sharebox');box.hidden=false;box.innerHTML=`<input id="shin" readonly value="${esc(u)}" aria-label="Link to this moment"><button class="fbtn" id="shcp">Copy</button><small class="muted">Opens match ${esc(M.mid)} at ${fmtT(st.t)} with ${esc(pname(bySlot[st.sel]))} picked.</small>`;const i=$('shin');i.focus();i.select();
+ $('shcp').onclick=()=>{i.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}if(!ok&&navigator.clipboard)navigator.clipboard.writeText(u).then(()=>{$('shcp').textContent='Copied'}).catch(()=>{});else $('shcp').textContent=ok?'Copied':'Press Ctrl+C'}};
 function scrub(e){const r=sc.getBoundingClientRect();st.t=Math.max(0,Math.min(DUR,(e.clientX-r.left)/r.width*DUR));draw()}
 let drag=0;sc.onpointerdown=e=>{drag=1;sc.setPointerCapture(e.pointerId);scrub(e)};sc.onpointermove=e=>drag&&scrub(e);sc.onpointerup=()=>drag=0;
 let last=0;function loop(ts){if(st.play){const dt=Math.min(.1,(ts-last)/1000);st.t+=dt*st.spd;if(st.t>=DUR){st.t=DUR;st.play=false;$('play').textContent='▶'}draw()}last=ts;requestAnimationFrame(loop)}
@@ -1087,7 +1156,7 @@ function setUI(){const c=st.cfg,seg=(key,rows)=>`<div class="seg full" data-k="$
 $('mset').onclick=e=>{const b=e.target.closest('.seg button'),c=st.cfg;if(b){const k=b.parentNode.dataset.k,v=b.dataset.v;c[k]=['ring','trailAll'].includes(k)?v==='1':['color','names'].includes(k)?v:+v;applyCfg();setUI();draw();return}
  if(e.target.id==='msreset'){c.pc={};applyCfg();setUI();draw()}};
 $('mset').oninput=e=>{const i=e.target.closest('input[type=color]');if(!i)return;st.cfg.pc[+i.dataset.s]=i.value;applyCfg();draw()};
-setUI();applyCfg();
+setUI();applyCfg();fightStrip();
 if(Q.get('t'))st.t=+Q.get('t')*60;if(Q.get('trail'))st.trail=Q.get('trail');for(const b of $('trail').children)b.setAttribute('aria-pressed',b.dataset.v===st.trail);
 const win=M.result.find(r=>r.win==1);$('mi').textContent=`Match ${M.mid} · ${fmtT(DUR)} · ${win?TN[win.team]+' won':''} ${M.result.map(r=>r.score).join(' – ')}${MF&&MF.source?' · replay data from '+({companion:'your companion',box:'the shared box',archive:'the public archive'}[MF.source]||MF.source):''}`;
 addEventListener('resize',draw);selcard();pane();document.title='2DPS:MATCH '+M.mid;$('map').src=ctx.mapUrl;$('close').onclick=()=>{document.title='2DPS:CLOSE'};layerUI();if(Q.get('map')==='big')bigMap(true);setTimeout(loadLayers,50);requestAnimationFrame(t=>{last=t;draw();requestAnimationFrame(loop)});

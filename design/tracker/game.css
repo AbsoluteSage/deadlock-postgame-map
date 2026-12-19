@@ -280,3 +280,27 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .rki ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
 .rki li{display:flex;gap:10px;align-items:center;background:rgba(255,255,255,.04);border-radius:8px;padding:8px 10px}.rki li>img{width:34px;height:34px;object-fit:contain;flex:none}
 .rki li b{display:block;font-size:13.5px}.rki li span{font-size:12px;opacity:.75;line-height:1.35}
+/* timeline: fight markers */
+.fhead{display:flex;align-items:center;gap:10px;font-size:13px;padding:0 2px 5px;flex-wrap:wrap}.fhead b{font:800 15px/1 var(--disp);letter-spacing:.04em}
+.inf{border:1px solid #fff6;border-radius:999px;padding:0 7px;font-size:11px;color:#e9e4f5}.fh-btns{display:flex;gap:6px;margin-left:auto}
+.fstrip{position:relative;height:22px;margin-bottom:5px}.fm{position:absolute;bottom:0;height:12px;min-width:7px;border:0;border-radius:3px;background:var(--c);opacity:.8;padding:0;cursor:pointer}
+.fm.k-trade,.fm.k-skirmish{height:16px}.fm.k-teamfight,.fm.k-wipe{height:22px;outline:1px solid #fff7}.fm:hover,.fm.on{opacity:1;outline:2px solid #fff}
+.fstrip{overflow:hidden}
+.fj{width:34px;height:34px;font-size:13px;background:var(--p2);color:var(--tx);border:1px solid var(--line)}
+.sctip{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);background:#0b0716;border:1px solid #fff4;border-radius:6px;padding:2px 7px;font-size:12px;white-space:nowrap;pointer-events:none;z-index:3}
+
+.wc-svg{display:block;margin-top:6px}.wc-foot{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0 0}.wc-foot b{font-size:16px}
+
+.tok.dim{opacity:.3}
+.fbox{display:flex;flex-direction:column;gap:6px;background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:10px 12px}.fbox small{font-size:12px}.fb-btn{align-self:flex-start}
+.fb-notes{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}.fb-notes button{width:100%;text-align:left;background:var(--p2);border:0;border-left:3px solid var(--mute);border-radius:6px;color:var(--tx);padding:5px 8px;font:inherit;font-size:13px;cursor:pointer}.fb-notes button.bad{border-color:var(--loss)}.fb-notes button.good{border-color:var(--win)}.fb-notes span{font-weight:700;margin-right:6px}.fb-kda b{font-size:17px}
+body.mapbig .fbox{display:none}
+
+.mz{position:absolute;inset:0;transition:transform .35s ease}@media (prefers-reduced-motion:reduce){.mz{transition:none}}
+.mz>img{position:absolute;inset:0;width:100%;height:100%;filter:invert(1);opacity:.2}.mz>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.zreset{position:absolute;right:8px;bottom:8px;z-index:6;background:#000b;color:var(--tx);border:1px solid #fff5;border-radius:999px;padding:4px 12px;font:600 12px var(--ui);cursor:pointer}
+.fbtn{background:var(--p2);color:var(--tx);border:2px solid transparent;border-radius:999px;padding:4px 14px;font:600 13px var(--ui);cursor:pointer}.fbtn:hover{border-color:var(--tx)}
+.shr{display:flex}.sharebox{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.sharebox input{flex:1;min-width:0;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--p1);color:var(--tx);font:12px var(--ui)}
+#feed .click{cursor:pointer}#feed .click:hover{background:var(--p2)}
+
+.ov-items{white-space:normal}.ovi{display:inline-block;margin:1px 2px}.ovi img{width:24px;height:24px;border-radius:5px;box-shadow:0 0 0 2px var(--ic,transparent);display:block}
