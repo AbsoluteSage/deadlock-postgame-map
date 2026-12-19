@@ -21,5 +21,15 @@ function netSeries(stats,dur,step){var st=[{time_stamp_s:0,net_worth:0}].concat(
 function distBuckets(names,vals,dir){dir=dir||'Outgoing';var id={},out={};(names||[]).forEach(function(c){var m=/^(Outgoing|Incoming) (Bullet|Ability) Dist##(.+)$/.exec(c.name||'');if(m&&m[1]===dir)id[c.id]=[m[2].toLowerCase(),m[3]]});
   (vals||[]).forEach(function(u){var k=id[u.id];if(!k)return;var o=out[k[1]]=out[k[1]]||{b:k[1],max:k[1]==='Infinite'?Infinity:+k[1],bullet:0,ability:0};o[k[0]]+=u.value||0});
   return Object.keys(out).map(function(k){return out[k]}).sort(function(a,b){return a.max-b.max})}
-var api={distBuckets:distBuckets,netSeries:netSeries,soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
+/* crowd control: rows = heroStatus rows {t,slot (who has it),caster,modifier,change,dur_ms}, cc = ccmods map (modifier id -> letters S L M R K),
+   teamOf(slot) -> team. Only applies (change 1) with a duration, only enemy -> enemy. Seconds are the union of overlapping windows, so two slows at once count once.
+   Returns {given:{slot:{S,L,M,R,K,all}},taken:{...}}. */
+var CC_KINDS=['S','L','M','R','K'];
+function union(iv){iv.sort(function(a,b){return a[0]-b[0]});var tot=0,cs=null,ce=null;iv.forEach(function(x){if(cs===null){cs=x[0];ce=x[1]}else if(x[0]<=ce){if(x[1]>ce)ce=x[1]}else{tot+=ce-cs;cs=x[0];ce=x[1]}});if(cs!==null)tot+=ce-cs;return tot}
+function ccTotals(rows,cc,teamOf){var g={},tk={},bucket=function(m,slot,k){var o=m[slot]=m[slot]||{};(o[k]=o[k]||[])};
+  (rows||[]).forEach(function(r){if(r.change!==1||!(r.dur_ms>0))return;var kinds=cc&&cc[r.modifier];if(!kinds||teamOf(r.slot)==null||teamOf(r.caster)==null||teamOf(r.slot)===teamOf(r.caster))return;
+    var iv=[r.t,r.t+r.dur_ms/1000];kinds.split('').concat(['all']).forEach(function(k){bucket(g,r.caster,k);g[r.caster][k].push(iv);bucket(tk,r.slot,k);tk[r.slot][k].push(iv)})});
+  var fin=function(m){var o={};Object.keys(m).forEach(function(s){o[s]={};CC_KINDS.concat(['all']).forEach(function(k){o[s][k]=m[s][k]?union(m[s][k]):0})});return o};
+  return{given:fin(g),taken:fin(tk)}}
+var api={ccTotals:ccTotals,distBuckets:distBuckets,netSeries:netSeries,soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SRCX=api})(typeof self!=='undefined'?self:this);

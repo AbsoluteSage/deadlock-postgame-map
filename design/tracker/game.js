@@ -565,7 +565,18 @@ function hitsPane(){
   <section class="card"><h2>Statuses landed <small>the game's own notices</small></h2>${sl.length?`<table><thead><tr><th class="l">Ability</th><th class="l">Cast by</th><th>Times</th></tr></thead><tbody>${sl.map(o=>`<tr><td class="l"><span class="ca-tn">${abIcon(o.ab)}${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}</span></td><td class="l">${SLOTS[o.atk]?who(SLOTS[o.atk]):''}</td><td class="num">${o.n}</td></tr>`).join('')}</tbody></table>`:'<p class="muted" style="margin:0">None recorded.</p>'}
    <p class="muted" style="margin:10px 0 0;font-size:13px">Only abilities that put a stun, root or similar status on a hero send this notice, so many abilities never appear here.</p></section></div>`}
  return hitsCard+noteCard}
-function abilitiesPane(){return abilitiesCasts()+hitsPane()}
+// ---------- crowd control given and taken: stuns, slows, silences, roots, knockdowns from the heroStatus family ----------
+const CCN={S:'stun',L:'slow',M:'silence',R:'root',K:'knockdown'};
+let _cc=null;
+function ccData(){if(_cc)return _cc;if(!fam.heroStatus||typeof CCMODS==='undefined')return null;return _cc=SRCX.ccTotals(fam.heroStatus,CCMODS.CC,s=>SLOTS[s]?SLOTS[s].team:null)}
+function ccCard(){const c=ccData();if(!c)return '';
+ const rows=P.map(p=>({p,g:(c.given[p.slot]||{}),t:(c.taken[p.slot]||{})})),mx=Math.max(1,...rows.map(r=>Math.max(r.g.all||0,r.t.all||0)));
+ const hard=o=>(o.S||0)+(o.K||0)+(o.M||0)+(o.R||0);
+ return `<section class="card" id="cccard"><h2>Crowd control <small>seconds put on enemy heroes and taken from them</small></h2>
+ <div class="ccl"><span><i style="background:#e6e8ee"></i>given (team colour)</span><span><i class="tk"></i>taken</span></div>
+ ${[0,1].map(t=>`<div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}</span><small>${fmtN(Math.round(rows.filter(r=>r.p.team===t).reduce((a,r)=>a+(r.g.all||0),0)))} s given</small></div>${rows.filter(r=>r.p.team===t).map(r=>`<div class="cc-r click${r.p.slot===st.sel?' me':''}" data-s="${r.p.slot}">${who(r.p)}<div class="cc-b"><div class="bar"><i style="width:${(r.g.all||0)/mx*100}%;background:${C[r.p.team]}"></i></div><div class="bar tk"><i style="width:${(r.t.all||0)/mx*100}%"></i></div></div><span class="num cc-n"><b>${Math.round(r.g.all||0)} s</b> given<small>${Math.round(r.t.all||0)} s taken</small></span><span class="cc-k muted" title="stun, silence, root and knockdown, in seconds">${Math.round(hard(r.g))} s hard CC given, ${Math.round(hard(r.t))} taken</span></div>`).join('')}`).join('')}
+ <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Seen in the replay:</b> who got a status from whom, and for how long. <b>Inferred:</b> the kind. I sort each status as stun, slow, silence, root or knockdown from the game's own data for that effect. Slows from items count too, overlapping effects are counted once, and an effect cut short (death, cleanse) still counts its full time. Hard CC means stun, silence, root and knockdown without slows.</p></section>`}
+function abilitiesPane(){return abilitiesCasts()+hitsPane()+ccCard()}
 function pane(){const el=$('pane'),k=st.tab;el.innerHTML=({overview,board:boardPane,players,fights:fightsPane,kills:killsPane,objectives:objPane,teams:teamsPane,vs:vsPane,career:careerPane,souls,damage,abilities:abilitiesPane,verdicts})[k]();bindChips();
  el.querySelectorAll('tr.click[data-sb]').forEach(r=>r.onclick=()=>{if(r.dataset.sb!=='')select(+r.dataset.sb)});
  el.querySelectorAll('button[data-bv]').forEach(b=>b.onclick=()=>{st.bv=b.dataset.bv;pane()});

@@ -16,6 +16,11 @@ if(process.argv[2]){const i=require(require('path').resolve(process.argv[2])).ma
  const b=X.distBuckets(nm,[{id:1,value:5},{id:2,value:7},{id:3,value:2},{id:4,value:1},{id:5,value:99},{id:6,value:3}]);
  assert.deepStrictEqual(b.map(x=>[x.b,x.bullet,x.ability]),[['10',7,2],['20',5,0],['Infinite',1,0]]);
  assert.strictEqual(X.distBuckets(nm,[{id:5,value:99}],'Incoming')[0].bullet,99);assert.deepStrictEqual(X.distBuckets(null,null),[]);}
+// crowd control: overlapping windows count once, friendly fire and unknown modifiers are ignored, given and taken mirror each other
+{const team=s=>({1:0,2:1,3:0}[s]),cc={7:'L',8:'SK'};
+ const r=X.ccTotals([{t:10,slot:2,caster:1,modifier:7,change:1,dur_ms:4000},{t:12,slot:2,caster:1,modifier:7,change:1,dur_ms:4000},{t:30,slot:2,caster:1,modifier:8,change:1,dur_ms:2000},
+  {t:40,slot:3,caster:1,modifier:7,change:1,dur_ms:9000},{t:50,slot:2,caster:1,modifier:99,change:1,dur_ms:9000},{t:60,slot:2,caster:1,modifier:7,change:2,dur_ms:4000}],cc,team);
+ assert.strictEqual(r.given[1].L,6);assert.strictEqual(r.given[1].S,2);assert.strictEqual(r.given[1].K,2);assert.strictEqual(r.given[1].all,8);assert.strictEqual(r.taken[2].all,8);assert.strictEqual(r.taken[3],undefined);}
 console.log('sources ok');
 // net worth ramps from 0 at time 0 to the first sample (180 s), instead of holding the first sample flat
 {const n=X.netSeries([{time_stamp_s:180,net_worth:1800},{time_stamp_s:360,net_worth:4000}],360,90);
