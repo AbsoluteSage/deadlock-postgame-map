@@ -784,22 +784,31 @@ const FIXES={'Ultimates that found nobody':'Use your ultimate when two or more e
 
 // ---------- same hero, higher rank (outside baseline from deadlock-api.com game-stats) ----------
 // Bar: Oracle for anyone below Oracle, the top ranks (Eternus, else Ascendant + Eternus) for Oracle and up. Needs 300+ games.
-const TIERN=['','Initiate','Seeker','Alchemist','Arcanist','Ritualist','Emissary','Archon','Oracle','Phantom','Ascendant','Eternus'],RKC={};
-function rkPlan(p){const t=Math.floor(((D.players[p.slot]||{}).rank||0)/10);if(!t)return null;return t<8?{name:'Oracle',lo:81,hi:86}:{name:'Eternus',lo:111,hi:116,alt:{name:'Ascendant and Eternus',lo:101,hi:116}}}
+// One match is noisy, so a row only counts as a real gap past its threshold; everything else reads "in line".
+const RKC={};let RKR=null;
+function rkPlan(p){const t=Math.floor(((D.players[p.slot]||{}).rank||0)/10);if(!t)return null;return t<8?{name:'Oracle',tier:8,lo:81,hi:86}:{name:'Eternus',tier:11,lo:111,hi:116,alt:{name:'Ascendant and Eternus',tier:11,lo:101,hi:116}}}
 async function rkFetch(h,pl){const r=await fetch(`${API}/analytics/game-stats?bucket=avg_badge&min_average_badge=${pl.lo}&max_average_badge=${pl.hi}&hero_id=${h}`);if(!r.ok)throw new Error(r.status);const a=await r.json(),n=a.reduce((x,b)=>x+b.total_matches,0),w=k=>a.reduce((x,b)=>x+(b[k]||0)*b.total_matches,0)/(n||1);
- return{n,dur:w('avg_duration_s'),deaths:w('avg_deaths'),nw:w('avg_net_worth'),lh:w('avg_last_hits'),dmg:w('avg_player_damage'),acc:w('avg_accuracy'),box:w('avg_gold_breakable'),name:pl.name}}
+ return{n,dur:w('avg_duration_s'),deaths:w('avg_deaths'),nw:w('avg_net_worth'),lh:w('avg_last_hits'),den:w('avg_denies'),dmg:w('avg_player_damage'),acc:w('avg_accuracy'),box:w('avg_gold_breakable'),name:pl.name,tier:pl.tier}}
 function rkEnsure(p){const pl=rkPlan(p);if(!pl)return null;const key=p.hero;if(RKC[key])return RKC[key].v||null;RKC[key]={};
- (async()=>{try{let v=await rkFetch(p.hero,pl);if(v.n<300&&pl.alt)v=await rkFetch(p.hero,pl.alt);RKC[key].v=v.n>=300?v:null}catch(e){RKC[key].v=null}if(['overview','coach','verdicts'].includes(st.tab))pane()})();return null}
-function rankInsights(p){const b=rkEnsure(p),s=p.slot,x=stats(s)||{};if(!b)return [];const mins=DUR/60,bm=b.dur/60,out=[],grp=`the average ${b.name} ${hname(p)}`,tag=`vs ${b.name} ${hname(p)}`,note=`${b.n.toLocaleString('en')} games`,pc=v=>Math.round(Math.abs(v)*100)+'%';
- const sm=(D.players[s]||{}).gold_sources||[],boxG=(sm.find(g=>g.s===12)||{}).gold||0,hit=x.shots_hit||0,miss=x.shots_missed||0,acc=hit+miss>50?hit/(hit+miss):null;
- const rows=[['Deaths','deaths',(x.deaths||0)/mins,b.deaths/bm,true,v=>v.toFixed(2)+' a minute'],['Souls','souls',(x.net_worth||0)/mins,b.nw/bm,false,v=>Math.round(v)+' a minute'],['Damage to heroes','dmg',(x.player_damage||0)/mins,b.dmg/bm,false,v=>Math.round(v)+' a minute'],['Last hits','lh',((p.final&&p.final.last_hits)||0)/mins,b.lh/bm,false,v=>v.toFixed(1)+' a minute'],['Boxes and statues','box',boxG/mins,b.box/bm,false,v=>Math.round(v)+' souls a minute']];
- rows.forEach(([nm,k,v,base,lowGood,f])=>{if(!(base>0))return;const d=v/base-1,w=Math.min(3,Math.abs(d)*4+1.2);const bad=lowGood?d>=.2:d<=-.2,good=lowGood?d<=-.15:d>=.1;if(!bad&&!good)return;
-  const dir=d>0?'more':'less';
-  if(bad)out.push({tone:'bad',src:'rank',tag,w:w+(k==='box'?.4:0),head:k==='deaths'?`Dying more than ${b.name} ${hname(p)}`:k==='box'?'Few boxes broken':`${nm} below ${b.name} ${hname(p)}`,text:k==='box'?`You earned ${f(v)} from breaking boxes and statues, ${pc(d)} less than ${grp} (${f(base)}, ${note}). Crates near your lane and the jungle are free souls between fights.`:`You ${k==='deaths'?'died':'got'} ${f(v)}, ${pc(d)} ${dir} than ${grp} (${f(base)}, ${note}).`,fix:k==='deaths'?`Die less: ${b.name} ${hname(p)} players die ${pc(d/(1+d))} less often than you did.`:k==='box'?'Break the boxes and statues on your route between fights.':undefined});
-  else out.push({tone:'good',src:'rank',tag,w:w*.9,head:`Outclassing ${b.name} ${hname(p)} players: ${k==='deaths'?'staying alive':nm.toLowerCase()}`,text:`You ${k==='deaths'?'died':'got'} ${f(v)}, ${pc(d)} ${k==='deaths'?'fewer':dir} than ${grp} (${f(base)}, ${note}). You are outclassing ${b.name} ${hname(p)} players here. Keep focusing on this.`})});
- if(acc!=null&&b.acc>0){const d=acc/b.acc-1;if(d<=-.08)out.push({tone:'bad',src:'rank',tag,w:Math.min(3,Math.abs(d)*8+1),head:`Accuracy below ${b.name} ${hname(p)}`,text:`You hit ${Math.round(acc*100)}% of your shots, against ${Math.round(b.acc*100)}% for ${grp} (${note}).`});else if(d>=.05)out.push({tone:'good',src:'rank',tag,w:1.5,head:`Outclassing ${b.name} ${hname(p)} players: aim`,text:`You hit ${Math.round(acc*100)}% of your shots, against ${Math.round(b.acc*100)}% for ${grp} (${note}). You are outclassing ${b.name} ${hname(p)} players here. Keep focusing on this.`})}
- return out}
-function coachList(p){const all=coachPersonal(p).concat(rankInsights(p),coachInsights(p).filter(x=>!/^(Most deaths in the match)$/.test(x.head)),replayInsights(p)).filter(x=>!x.team).sort((a,b)=>b.w-a.w),seen=new Set();return all.filter(x=>{if(seen.has(x.head))return false;seen.add(x.head);return true})}
+ (async()=>{try{if(!RKR)RKR=jget(API+'/assets/ranks').catch(()=>[]);const rk=await RKR;let v=await rkFetch(p.hero,pl);if(v.n<300&&pl.alt)v=await rkFetch(p.hero,pl.alt);v.ranks=rk;RKC[key].v=v.n>=300?v:null}catch(e){RKC[key].v=null}if(['overview','coach','verdicts'].includes(st.tab))pane()})();return null}
+function rankRows(p){const b=rkEnsure(p);if(!b)return null;const s=p.slot,x=stats(s)||{},mins=DUR/60,bm=b.dur/60,sm=(D.players[s]||{}).gold_sources||[],boxG=(sm.find(g=>g.s===12)||{}).gold||0,hit=x.shots_hit||0,miss=x.shots_missed||0,fin=p.final||{};
+ const R=[{k:'deaths',n:'Deaths',u:'per 10 min',v:(x.deaths||0)/mins*10,b:b.deaths/bm*10,f:v=>v.toFixed(1),lowGood:true,th:.2},
+  {k:'souls',n:'Souls',u:'per min',v:(x.net_worth||0)/mins,b:b.nw/bm,f:v=>Math.round(v).toLocaleString('en'),th:.15},
+  {k:'dmg',n:'Hero damage',u:'per min',v:(x.player_damage||0)/mins,b:b.dmg/bm,f:v=>Math.round(v).toLocaleString('en'),th:.15},
+  {k:'lh',n:'Last hits',u:'per min',v:(fin.last_hits||0)/mins,b:b.lh/bm,f:v=>v.toFixed(1),th:.15},
+  {k:'den',n:'Denies',u:'per 10 min',v:(fin.denies||0)/mins*10,b:b.den/bm*10,f:v=>v.toFixed(1),th:.25,minAbs:1},
+  {k:'box',n:'Boxes and statues',u:'souls per min',v:boxG/mins,b:b.box/bm,f:v=>Math.round(v),th:.2}];
+ if(hit+miss>50&&b.acc>0)R.push({k:'acc',n:'Accuracy',u:'',v:hit/(hit+miss)*100,b:b.acc*100,f:v=>Math.round(v)+'%',pts:true,th:4});
+ R.forEach(r=>{if(!(r.b>0)){r.st='na';return}const d=r.pts?r.v-r.b:r.v/r.b-1,sig=r.pts?Math.abs(d)>=r.th:Math.abs(d)>=r.th&&(!r.minAbs||Math.abs(r.v-r.b)>=r.minAbs);r.d=d;r.st=!sig?'eq':((d>0)===!r.lowGood?'up':'down')});
+ return{b,rows:R.filter(r=>r.st!=='na')}}
+function rankCard(p){const q=rankRows(p),pl=rkPlan(p);if(!pl)return '';if(!q)return `<div class="rkc muted">Comparing with higher-rank ${hname(p)} players…</div>`;const {b,rows}=q,nm=`${b.name} ${hname(p)}`,fmtD=r=>r.pts?(r.d>0?'+':'−')+Math.abs(r.d).toFixed(0)+' pts':(r.d>0?'+':'−')+Math.round(Math.abs(r.d)*100)+'%';
+ const up=rows.filter(r=>r.st==='up').map(r=>r.n.toLowerCase()),dn=rows.filter(r=>r.st==='down').map(r=>r.n.toLowerCase());
+ const sum=up.length||dn.length?`${up.length?`Ahead of the average ${esc(nm)} on <b>${up.join(', ')}</b>. Keep focusing on ${up.length>1?'these':'this'}.`:''} ${dn.length?`Behind on <b>${dn.join(', ')}</b>.`:''}`:'Close to the average on every measure.';
+ return `<div class="rkc"><div class="rkh">${badgeImg(b.ranks||[],b.tier*10,'rkb')}<div><b>Compared with ${esc(nm)}</b><span>The average ${esc(hname(p))} player in ${esc(b.name)}</span></div></div>
+ <p class="rks">${sum}</p>
+ <table class="rkt"><thead><tr><th></th><th class="num">You</th><th class="num">${esc(b.name)} average</th><th class="num">Gap</th></tr></thead><tbody>${rows.map(r=>`<tr class="${r.st}"><td>${r.n}${r.u?` <small>${r.u}</small>`:''}</td><td class="num">${r.f(r.v)}</td><td class="num">${r.f(r.b)}</td><td class="num gap">${r.st==='eq'?'in line':fmtD(r)}</td></tr>`).join('')}</tbody></table>
+ <p class="rkn">Averages: ${esc(nm)}, ${b.n.toLocaleString('en')} games from the last 30 days (deadlock-api.com). Your numbers are from this match only, so a gap under 15–25% (4 points for accuracy) is treated as in line.</p></div>`}
+function coachList(p){const all=coachPersonal(p).concat(coachInsights(p).filter(x=>!/^(Most deaths in the match)$/.test(x.head)),replayInsights(p)).filter(x=>!x.team).sort((a,b)=>b.w-a.w),seen=new Set();return all.filter(x=>{if(seen.has(x.head))return false;seen.add(x.head);return true})}
 function coachTeaser(){const p=bySlot[st.sel];if(!p)return '';const u=coachList(p),bad=u.filter(x=>x.tone==='bad').slice(0,3),good=u.filter(x=>x.tone==='good').slice(0,2);
  return `<section class="card sumcard coach" id="coachteaser" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · the short version</small></h2>
  <div class="sum-cols"><div class="insight bad"><b>Work on</b><ul>${bad.map(x=>`<li><b>${x.head}.</b></li>`).join('')||'<li class="muted">No clear weak spot.</li>'}</ul></div><div class="insight good"><b>Doing well</b><ul>${good.map(x=>`<li><b>${x.head}.</b></li>`).join('')||'<li class="muted">Nothing stands out yet.</li>'}</ul></div></div>
@@ -817,6 +826,7 @@ function coachCard(){const p=bySlot[st.sel];if(!p)return '';
  const li=(a,tone)=>a.map(x=>`<li${x.jump!=null?` class="click" data-ot="${Math.max(0,Math.round(x.jump))}"`:''}><b>${x.head}.</b> ${you(x.text)} ${tagHtml(x)}</li>`).join('')||`<li class="muted">${tone==='bad'?'No clear weak spot in this match.':'Nothing stands out yet.'}</li>`;
  return `<section class="card sumcard coach" id="coachcard" style="--c:${C[p.team]}"><h2>Coach notes <small>${esc(pname(p))} · ${hname(p)} · only about you, from this match's data · pick a player on the map to change</small></h2>
  <p class="coach-story">${coachStory(p)}${lostGame?` Your team lost ${M.result.map(r=>r.score).join(' to ')}.`:won?` Your team won ${M.result.map(r=>r.score).join(' to ')}.`:''}</p>
+ ${rankCard(p)}
  <div class="sum-cols"><div class="insight bad"><b>What went wrong</b><ul>${li(bad,'bad')}</ul></div><div class="insight good"><b>What went well</b><ul>${li(good,'good')}</ul></div></div>
  ${fixes.length?`<div class="insight"><b>What to do next game</b><ul>${fixes.map(f=>`<li>${f}</li>`).join('')}</ul></div>`:''}
  ${moments.length?`<h3 class="sum-h">What could have changed the game <small>click one to jump the map</small></h3><ul class="sum-l">${moments.map(x=>`<li class="click" data-ot="${Math.max(0,x.t)}"><b>${fmtT(x.t)}</b> ${x.txt}</li>`).join('')}</ul>`:''}
