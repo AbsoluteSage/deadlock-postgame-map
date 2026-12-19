@@ -234,3 +234,5 @@ table.tm-farm td,table.tm-farm th{padding:8px 6px}
 .dc .db{width:100%;display:flex;flex-direction:column;border-radius:5px 5px 0 0;overflow:hidden;min-height:2px}.dc .db i{display:block;min-height:0}.ab{background:#c9b27a}
 .dv{font-size:12px;color:var(--mute);margin-bottom:3px}.dl{font-size:12.5px;margin-top:5px;color:var(--mute)}
 .dleg{display:flex;gap:14px;font-size:13px;margin:6px 0 8px}.dleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}.dleg i.ab{background:#c9b27a}
+
+.lr{grid-template-columns:24px minmax(0,150px) minmax(0,1fr) 64px 38px}.lr .lp{text-align:right;font-size:13px;color:var(--mute)}.lr-ult .ca-n em{margin-left:6px}.lbar{background:var(--p3)}.lr-none small{width:100%}

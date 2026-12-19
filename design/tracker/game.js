@@ -530,23 +530,31 @@ function abilitiesCasts(){
 // status (with a duration) from it. Lock-ons have a duration of 0 and do not count, so a whiffed lock-on shows as not landed.
 // Not landed can still mean it hit a trooper or nothing, so the page says "no enemy hero hit", not "missed".
 const PARRY_ID=664285540,WIN=10;
-function hitsPane(){
- const miss=['heroHits','heroStatus','abilityNotice'].filter(f=>!fam[f]);
- if(!fam.casts||miss.length===3)return `<section class="card"><h2>Did it land?</h2><p class="muted" style="margin:0">This match was read before the helper saved hits and statuses (heroHits, heroStatus, abilityNotice). Update the helper and read the replay again to see which casts hit an enemy hero, and who parried whom.</p></section>`;
- const enemy=(a,b)=>SLOTS[a]&&SLOTS[b]&&SLOTS[a].team!==SLOTS[b].team;
- const idx={};const add=(slot,ab,t)=>{const k=slot+'|'+ab;(idx[k]=idx[k]||[]).push(t)};
+// one row per player and ability: casts, and how many had an enemy hero hit within WIN s. Shared by the Abilities tab, Overview and Verdicts.
+let _land=null;
+function landData(){if(_land)return _land;
+ const enemy=(a,b)=>SLOTS[a]&&SLOTS[b]&&SLOTS[a].team!==SLOTS[b].team,idx={},add=(slot,ab,t)=>{const k=slot+'|'+ab;(idx[k]=idx[k]||[]).push(t)};
  (fam.heroHits||[]).forEach(r=>{if(enemy(r.atk,r.vic))add(r.atk,r.ability,r.t)});
  (fam.heroStatus||[]).forEach(r=>{if(r.change===1&&r.dur_ms!==0&&enemy(r.caster,r.slot))add(r.caster,r.ability,r.t)});
  Object.values(idx).forEach(a=>a.sort((x,y)=>x-y));
  const landed=(slot,ab,t)=>{const a=idx[slot+'|'+ab];return !!a&&a.some(x=>x>=t&&x<=t+WIN)};
- const isAb=id=>!CAT[id]||CAT[id].t==='ability',rows={};
- for(const r of fam.casts||[]){const p=SLOTS[r.slot];if(!p||!isAb(r.ability))continue;const k=p.slot+'|'+r.ability,o=rows[k]=rows[k]||{p,ab:r.ability,n:0,hit:0};o.n++;if(landed(r.slot,r.ability,r.t))o.hit++}
- const list=Object.values(rows).filter(o=>o.n>=3);
+ const isAb=id=>!CAT[id]||CAT[id].t==='ability',rows={},team=[{n:0,hit:0},{n:0,hit:0}];
+ for(const r of fam.casts||[]){const p=SLOTS[r.slot];if(!p||!isAb(r.ability))continue;const k=p.slot+'|'+r.ability,o=rows[k]=rows[k]||{p,ab:r.ability,n:0,hit:0,ult:!!(CAT[r.ability]&&CAT[r.ability].at==='ultimate')};o.n++;team[p.team].n++;if(landed(r.slot,r.ability,r.t)){o.hit++;team[p.team].hit++}}
+ return _land={rows:Object.values(rows),team}}
+
+function hitsPane(){
+ const miss=['heroHits','heroStatus','abilityNotice'].filter(f=>!fam[f]);
+ if(!fam.casts||miss.length===3)return `<section class="card"><h2>Did it land?</h2><p class="muted" style="margin:0">This match was read before the helper saved hits and statuses (heroHits, heroStatus, abilityNotice). Update the helper and read the replay again to see which casts hit an enemy hero, and who parried whom.</p></section>`;
+ const enemy=(a,b)=>SLOTS[a]&&SLOTS[b]&&SLOTS[a].team!==SLOTS[b].team;
+ const L=landData(),list=L.rows.filter(o=>o.n>=3);
  const abIcon=id=>CAT[id]&&CAT[id].f?`<img class="ca-i" src="${esc(CAT[id].f)}" alt="">`:`<span class="ca-i ca-none"></span>`;
+ const lrow=o=>`<div class="ca-r lr${o.ult?' lr-ult':''}">${abIcon(o.ab)}<span class="ca-n">${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}${o.ult?'<em>ult</em>':''}</span><div class="bar lbar" title="${o.hit} of ${o.n} casts had an enemy hero hit within ${WIN} s"><i style="width:${o.hit/o.n*100}%;background:${C[o.p.team]}"></i></div><b class="num">${o.hit}<small class="muted"> of ${o.n}</small></b><span class="lp num">${pct(o.hit,o.n)}%</span></div>`;
+ const pblock=p=>{const mine=list.filter(o=>o.p.slot===p.slot).sort((a,b)=>b.ult-a.ult||b.n-a.n),hit=mine.filter(o=>o.hit>0),none=mine.filter(o=>!o.hit),all=mine.reduce((a,o)=>a+o.n,0),ok=mine.reduce((a,o)=>a+o.hit,0);
+  return `<div class="ca-p click${p.slot===st.sel?' me':''}" data-s="${p.slot}" style="--c:${C[p.team]}"><div class="ca-h">${who(p)}<span class="num"><b>${pct(ok,all)}%</b> landed<small>${ok} of ${all} casts</small></span></div>${hit.map(lrow).join('')}${none.length?`<div class="ca-it lr-none"><small>Never hit an enemy hero (buffs, heals, self-casts, or misses)</small>${none.map(o=>`<span title="${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}: ${o.n} casts">${abIcon(o.ab)}<b class="num">${o.n}</b></span>`).join('')}</div>`:''}</div>`};
  const hitsCard=!(fam.heroHits||fam.heroStatus)?`<section class="card"><h2>Did it land?</h2><p class="muted" style="margin:0">Missing from this match: ${miss.join(', ')}.</p></section>`:
- `<section class="card"><h2>Did it land? <small>casts with an enemy hero hit within ${WIN} s</small></h2>
-  <table><thead><tr><th class="l">Hero</th><th class="l">Ability</th><th>Casts</th><th>Landed</th><th>No enemy hero hit</th></tr></thead><tbody>${list.sort((a,b)=>a.p.team-b.p.team||a.p.slot-b.p.slot||b.n-a.n).map(o=>`<tr class="click" data-s="${o.p.slot}"><td class="l">${who(o.p)}</td><td class="l"><span class="ca-tn">${abIcon(o.ab)}${esc(CAT[o.ab]?CAT[o.ab].n:'Ability '+o.ab)}${CAT[o.ab]&&CAT[o.ab].at==='ultimate'?'<em>ult</em>':''}</span></td><td class="num">${o.n}</td><td class="num">${o.hit} <small class="muted">${pct(o.hit,o.n)}%</small></td><td class="num muted">${o.n-o.hit}</td></tr>`).join('')}</tbody></table>
-  <p class="muted" style="margin:10px 0 0;font-size:13px">The replay records hits, not misses. "No enemy hero hit" can also mean the cast hit a trooper, a wall or nobody, a self-buff, or something that lands later than ${WIN} s. Abilities cast fewer than 3 times are left out.</p></section>`;
+ `<section class="card" id="landcard"><h2>Did it land? <small>casts with an enemy hero hit within ${WIN} s</small></h2>
+  <div class="row2">${[0,1].map(t=>`<div><div class="team-h" style="--c:${C[t]}"><span>${TN[t].toUpperCase()}</span><small>${pct(L.team[t].hit,L.team[t].n)}% of casts landed</small></div>${P.filter(p=>p.team===t).map(pblock).join('')}</div>`).join('')}</div>
+  <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Seen in the replay:</b> every hit and status. <b>Inferred:</b> a miss. The replay records hits, not misses, so "landed" means an enemy hero took damage or a status from that ability within ${WIN} s of the cast. A cast that did not land can also have hit a trooper or a wall, been a self-buff, or landed later. Abilities cast fewer than 3 times are left out.</p></section>`;
  let noteCard='';
  if(fam.abilityNotice){
   const n=fam.abilityNotice,par=n.filter(r=>r.ability===PARRY_ID&&enemy(r.atk,r.vic)).sort((a,b)=>a.t-b.t),oth={};
