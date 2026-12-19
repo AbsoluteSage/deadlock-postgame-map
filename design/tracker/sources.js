@@ -16,5 +16,10 @@ function damageBySource(cat,items,stats){cat=cat||{};stats=stats||{};var o={weap
 /* net worth every `step` seconds from 0 to dur, ramping from 0 at time 0 to the first sample (the first sample is at 180 s), then interpolated; flat after the last sample */
 function netSeries(stats,dur,step){var st=[{time_stamp_s:0,net_worth:0}].concat((stats||[]).filter(function(x){return x&&x.time_stamp_s>0})),out=[],k=0;
   for(var t=0;t<=dur;t+=step){while(k<st.length-1&&st[k+1].time_stamp_s<=t)k++;var a=st[k],b=st[k+1],v;if(!b||t<=a.time_stamp_s)v=a.net_worth||0;else v=(a.net_worth||0)+((b.net_worth||0)-(a.net_worth||0))*(t-a.time_stamp_s)/(b.time_stamp_s-a.time_stamp_s);out.push(Math.round(v))}return out}
-var api={netSeries:netSeries,soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
+/* damage by distance: custom stats are named like "Outgoing Bullet Dist##20" (damage dealt at up to that distance); names come from match_info.custom_user_stats.
+   Returns [{b:'10',max:10,bullet,ability}] in distance order, or [] when the match has no such stats. */
+function distBuckets(names,vals,dir){dir=dir||'Outgoing';var id={},out={};(names||[]).forEach(function(c){var m=/^(Outgoing|Incoming) (Bullet|Ability) Dist##(.+)$/.exec(c.name||'');if(m&&m[1]===dir)id[c.id]=[m[2].toLowerCase(),m[3]]});
+  (vals||[]).forEach(function(u){var k=id[u.id];if(!k)return;var o=out[k[1]]=out[k[1]]||{b:k[1],max:k[1]==='Infinite'?Infinity:+k[1],bullet:0,ability:0};o[k[0]]+=u.value||0});
+  return Object.keys(out).map(function(k){return out[k]}).sort(function(a,b){return a.max-b.max})}
+var api={distBuckets:distBuckets,netSeries:netSeries,soulsBySource:soulsBySource,soulsTimeline:soulsTimeline,damageBySource:damageBySource,SOULS_GROUPS:SOULS_GROUPS};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.SRCX=api})(typeof self!=='undefined'?self:this);
